@@ -208,6 +208,14 @@ export default function ProfilePage() {
 
       {!loading ? (
         <div className="mt-6 grid gap-6">
+          <details className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 text-sm text-gray-700">
+              <summary className="cursor-pointer font-medium text-blue-900">Example — your usual context</summary>
+              <p className="mt-1">
+                If you are usually sensitive to noise, work at a desk and think late caffeine may affect your sleep,
+                you could select &quot;Noise sensitive&quot; and &quot;Desk work / screen-heavy&quot;, then enter your caffeine suspicion under Your own view.
+              </p>
+              <p className="mt-1">This is only an example. Choose what actually describes you; these are not confirmed causes.</p>
+          </details>
           <CheckboxGrid
             title="Sleep context"
             description="Choose the items that describe your usual sleep context. These are background clues, not confirmed causes."
