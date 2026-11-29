@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
+
+const MIN_PASSWORD_LENGTH = 8;
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -10,6 +13,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "signup">("signup");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -29,6 +33,7 @@ export default function LoginPage() {
     if (nextMode === mode) return;
 
     setMode(nextMode);
+    setShowPassword(false);
     setMsg("");
 
     track(
@@ -39,6 +44,10 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (mode === "signup" && password.length < MIN_PASSWORD_LENGTH) {
+      setMsg(`Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`);
+      return;
+    }
     setLoading(true);
     setMsg("");
 
@@ -107,11 +116,13 @@ export default function LoginPage() {
             </p>
           </div>
 
+          <p className="sf-entry-step-guide">
+            Your five-step journey. Your personal progress will be shown on the Start page after signing in.
+          </p>
           <div className="sf-entry-steps">
             <article className="sf-entry-step sf-entry-step-profile">
               <div className="sf-entry-step-top">
                 <span>STEP 1</span>
-                <b>✓</b>
               </div>
               <h2>Profile</h2>
               <p>
@@ -124,7 +135,6 @@ export default function LoginPage() {
             <article className="sf-entry-step sf-entry-step-focus">
               <div className="sf-entry-step-top">
                 <span>STEP 2</span>
-                <b>→</b>
               </div>
               <h2>Sleep</h2>
               <p>
@@ -137,7 +147,6 @@ export default function LoginPage() {
             <article className="sf-entry-step sf-entry-step-focus">
               <div className="sf-entry-step-top">
                 <span>STEP 3</span>
-                <b>→</b>
               </div>
               <h2>Investigation</h2>
               <p>
@@ -150,7 +159,6 @@ export default function LoginPage() {
             <article className="sf-entry-step sf-entry-step-protocol">
               <div className="sf-entry-step-top">
                 <span>STEP 4</span>
-                <b>•</b>
               </div>
               <h2>Protocol</h2>
               <p>
@@ -163,7 +171,6 @@ export default function LoginPage() {
             <article className="sf-entry-step sf-entry-step-results">
               <div className="sf-entry-step-top">
                 <span>STEP 5</span>
-                <b>5</b>
               </div>
               <h2>Results</h2>
               <p>
@@ -261,25 +268,40 @@ export default function LoginPage() {
                 />
               </label>
 
-              <label className="sf-auth-label">
-                Password
-                <input
-                  className="sf-auth-input"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={
-                    mode === "signup"
-                      ? "Create a password (min 6 characters)"
-                      : "Enter your password"
-                  }
-                  autoComplete={
-                    mode === "login" ? "current-password" : "new-password"
-                  }
-                  required
-                  minLength={6}
-                />
-              </label>
+              <div className="sf-auth-label">
+                <label htmlFor="sf-password">Password</label>
+                <div className="sf-password-field">
+                  <input
+                    id="sf-password"
+                    className="sf-auth-input"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === "signup" ? "Create a password" : "Enter your password"}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    required
+                    minLength={mode === "signup" ? MIN_PASSWORD_LENGTH : undefined}
+                    aria-describedby={mode === "signup" ? "sf-password-help" : undefined}
+                  />
+                  <button
+                    type="button"
+                    className="sf-password-toggle"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-controls="sf-password"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+                  </button>
+                </div>
+                {mode === "signup" && (
+                  <span id="sf-password-help" className="sf-password-help">
+                    At least {MIN_PASSWORD_LENGTH} characters. A longer, unique password is better.
+                  </span>
+                )}
+              </div>
 
               {msg ? <div className="sf-auth-message">{msg}</div> : null}
 
@@ -440,11 +462,18 @@ export default function LoginPage() {
           line-height: 1.62;
         }
 
+        .sf-entry-step-guide {
+          margin: 0 0 12px;
+          color: var(--muted);
+          font-size: 14px;
+          line-height: 1.5;
+        }
+
         .sf-entry-steps {
           display: grid;
           grid-template-columns: repeat(6, minmax(0, 1fr));
           gap: 14px;
-          margin-top: 30px;
+          margin-top: 0;
         }
 
         .sf-entry-step {
@@ -498,11 +527,6 @@ export default function LoginPage() {
           font-size: 12px;
           font-weight: 900;
           letter-spacing: 0.02em;
-        }
-
-        .sf-entry-step-top b {
-          color: #111;
-          font-size: 20px;
         }
 
         .sf-entry-step-profile .sf-entry-step-top span,
@@ -710,6 +734,42 @@ export default function LoginPage() {
           outline: none;
         }
 
+        .sf-password-field {
+          position: relative;
+        }
+
+        .sf-password-field .sf-auth-input {
+          padding-right: 54px;
+        }
+
+        .sf-password-toggle {
+          position: absolute;
+          right: 4px;
+          top: 50%;
+          transform: translateY(-50%);
+          width: 44px;
+          height: 44px;
+          display: grid;
+          place-items: center;
+          border: 0;
+          border-radius: 6px;
+          background: transparent;
+          color: #556d87;
+          cursor: pointer;
+        }
+
+        .sf-password-toggle:focus-visible {
+          outline: 2px solid var(--blue);
+          outline-offset: -2px;
+        }
+
+        .sf-password-help {
+          color: #4e637c;
+          font-size: 13px;
+          font-weight: 400;
+          line-height: 1.5;
+        }
+
         .sf-auth-input:focus {
           border-color: #5995db;
           box-shadow: 0 0 0 3px rgba(23, 107, 209, 0.1);
@@ -767,8 +827,8 @@ export default function LoginPage() {
           margin-top: 23px;
           padding-top: 19px;
           border-top: 1px solid #e2e9f0;
-          color: #70839a;
-          font-size: 12px;
+          color: #4e637c;
+          font-size: 13px;
           line-height: 1.5;
           text-align: center;
         }
@@ -834,7 +894,8 @@ export default function LoginPage() {
           }
 
           .sf-entry-footer {
-            padding: 0 20px 28px;
+            padding: 0 20px 40px;
+            padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
             flex-direction: column;
             align-items: flex-start;
           }
@@ -850,7 +911,7 @@ export default function LoginPage() {
           }
 
           .sf-auth-card {
-            padding: 26px 20px 24px;
+            padding: 26px 20px 32px;
           }
 
           .sf-entry-emphasis br {
