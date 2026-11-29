@@ -640,14 +640,15 @@ export default function OnboardingPage() {
                         Step {index + 1}
                       </div>
 
-                      <div style={{ fontSize: 22 }}>
-                        {complete
-                          ? "✓"
-                          : current
-                            ? "→"
-                            : ready
-                              ? "•"
-                              : item.step}
+                      <div
+                        style={{
+                          fontSize: 14,
+                          fontWeight: 500,
+                          textAlign: "right",
+                          color: complete ? "#15803d" : current ? "#4338ca" : ready ? "#92400e" : "#4b5563",
+                        }}
+                      >
+                        {complete ? "✓ Done" : current ? "→ Current" : ready ? "• Ready" : "Available"}
                       </div>
                     </div>
 
@@ -688,12 +689,12 @@ export default function OnboardingPage() {
                       }}
                     >
                       {complete
-                        ? "Context saved"
+                        ? item.title === "Profile" ? "Context saved" : "Sleep recorded today"
                         : current
                           ? "Current focus"
                           : ready
-                            ? "Ready"
-                            : "Available"}
+                            ? "Ready to use"
+                            : "Available to open"}
                     </div>
                   </Link>
                 );
