@@ -131,6 +131,218 @@ function OverviewCard({
   );
 }
 
+// Dedicated tester activity monitor. All roster and activity queries are protected
+// by a database-side administrator check. No sleep measurements are returned here.
+type ClosedTestReport = {
+  start_date: string;
+  end_date: string;
+  today: string;
+  generated_at: string;
+  rounds: string[];
+  summary: {
+    enrolled: number;
+    registered: number;
+    confirmed: number;
+    profiles: number;
+    sleep_users: number;
+    sleep_records: number;
+    investigations_started: number;
+    investigations_completed: number;
+    active_today: number | null;
+    not_logged_today: number | null;
+  };
+  daily: { day: string; users_recording: number | null; sleep_records: number | null }[];
+  testers: {
+    email: string;
+    registered_at: string | null;
+    confirmed: boolean;
+    has_profile: boolean;
+    sleep_days: number;
+    sleep_records: number;
+    last_sleep_day: string | null;
+    investigations_started: number;
+    investigations_completed: number;
+  }[];
+};
+
+function sydneyDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function ClosedTestingMonitor() {
+  const supabase = useMemo(() => createClient(), []);
+  const [start, setStart] = useState(sydneyDate);
+  const [report, setReport] = useState<ClosedTestReport | null>(null);
+  const [knownRounds, setKnownRounds] = useState<string[]>([]);
+  const [emails, setEmails] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      setError(null);
+      setReport(null);
+      if (!start || start < "2026-01-01" || start > "2100-01-01") {
+        setError("Select a valid testing start date.");
+        setLoading(false);
+        return;
+      }
+      try {
+        const { data, error: rpcError } = await supabase.rpc("sf_closed_test_report", { p_start: start });
+        if (cancelled) return;
+        if (rpcError) throw rpcError;
+        if (!data || typeof data !== "object" || !Array.isArray(data.daily)) {
+          throw new Error("The monitoring report is unavailable.");
+        }
+        const next = data as unknown as ClosedTestReport;
+        setReport(next);
+        setKnownRounds(next.rounds);
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : String((err as { message?: string })?.message ?? "Could not load tester activity."));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [supabase, start, refresh]);
+
+  function chooseRound(value: string) {
+    setStart(value);
+    setEmails("");
+    setNotice(null);
+    setReport(null);
+  }
+
+  async function changeRoster(action: "add" | "remove", list: string[]) {
+    if (saving || loading || !report || report.start_date !== start) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const { data, error: rpcError } = await supabase.rpc("sf_closed_test_roster", {
+        p_start: start, p_emails: list, p_action: action,
+      });
+      if (rpcError) throw rpcError;
+      setNotice(`${Number(data ?? 0)} tester ${action === "add" ? "added" : "removed"} from this round.`);
+      if (action === "add") setEmails("");
+      setRefresh((n) => n + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String((err as { message?: string })?.message ?? "Could not update the tester register."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const s = report?.summary;
+  const period = report ? `${fmtDate(report.start_date)} – ${fmtDate(report.end_date)}` : "";
+  const addList = [...new Set(emails.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  const busy = loading || saving;
+
+  return (
+    <section className="mt-7 rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-2xl font-extrabold text-blue-900">Closed Testing Monitor</h2>
+          <p className="mt-1 text-sm text-gray-700">Track designated testers over 14 consecutive Sydney calendar days. Participation counts only, not sleep or investigation contents.</p>
+        </div>
+        <button type="button" disabled={busy} onClick={() => setRefresh((n) => n + 1)} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-900 disabled:opacity-50">Refresh activity</button>
+      </div>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <label className="block text-sm font-medium text-gray-800">
+          First day of testing
+          <input type="date" min="2026-01-01" max="2100-01-01" value={start} disabled={saving} onChange={(e) => chooseRound(e.target.value)} className="mt-1 block rounded-lg border border-gray-300 bg-white p-2 text-gray-900" />
+        </label>
+        {knownRounds.length > 0 && (
+          <label className="block text-sm font-medium text-gray-800">
+            Saved testing rounds
+            <select value={knownRounds.includes(start) ? start : ""} disabled={saving} onChange={(e) => { if (e.target.value) chooseRound(e.target.value); }} className="mt-1 block max-w-full rounded-lg border border-gray-300 bg-white p-2 text-gray-900">
+              <option value="" disabled>Select a round</option>
+              {knownRounds.map((day) => <option key={day} value={day}>{fmtDate(day)}</option>)}
+            </select>
+          </label>
+        )}
+        {report && <span className="pb-2 text-sm text-gray-700">{period}</span>}
+      </div>
+      <p className="mt-2 text-sm text-gray-600">Choose the agreed start date once version 1.1 is available and the cohort is ready. Use the same date when returning. Google Play opt-in is checked separately.</p>
+      {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
+      {notice && <p role="status" className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">{notice}</p>}
+      {loading && <p role="status" className="mt-4 text-gray-700">Loading tester activity…</p>}
+      {report && s && (
+        <>
+          <div className="mt-5 rounded-xl border border-blue-200 bg-white p-4">
+            <h3 className="text-lg font-semibold text-gray-900">Tester register</h3>
+            <p className="mt-1 text-sm text-gray-600">Enter the email addresses testers will actually use to register in SleepFixMe, one per line (or separated by commas). These can differ from their Google Play email addresses. Only add consenting testers.</p>
+            <textarea aria-label="Tester account email addresses" value={emails} onChange={(e) => setEmails(e.target.value)} disabled={busy} rows={4} className="mt-3 w-full rounded-lg border border-gray-300 bg-white p-3 text-sm text-gray-900" placeholder="tester@example.com" />
+            <button type="button" disabled={busy || addList.length === 0 || addList.length > 100} onClick={() => void changeRoster("add", addList)} className="mt-2 rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : `Add testers${addList.length ? ` (${addList.length})` : ""}`}</button>
+            <p className="mt-2 text-xs text-gray-600">Adding an address does not create an app account or enrol anyone in Google Play.</p>
+          </div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <OverviewCard title="Registered testers" value={`${s.registered} / ${s.enrolled}`} note={`${s.confirmed} email-confirmed app accounts; roster is not the Play opt-in count.`} />
+            <OverviewCard title="Profiles saved" value={s.profiles} note="Roster accounts with a saved profile, including existing profiles." />
+            <OverviewCard title="Recorded sleep today" value={s.active_today ?? "—"} note="Distinct roster members creating a new sleep record today in this round." />
+            <OverviewCard title="Not logged today" value={s.not_logged_today ?? "—"} note="Roster members without a new sleep entry today; today is not yet complete." />
+            <OverviewCard title="Sleep participants" value={s.sleep_users} note="Distinct testers with at least one new sleep record in this round." />
+            <OverviewCard title="Sleep records" value={s.sleep_records} note="New sleep records created during the selected round." />
+            <OverviewCard title="Investigations started" value={s.investigations_started} note="New investigations created during the selected round." />
+            <OverviewCard title="Investigations completed" value={s.investigations_completed} note="Investigations currently marked completed, with completion dates inside the round." />
+          </div>
+          <div className="mt-6 rounded-xl border border-gray-200 bg-white p-4">
+            <h3 className="text-lg font-semibold text-gray-900">14-day participation tracker</h3>
+            <p className="mt-1 text-sm text-gray-600">Each number is the distinct testers who created a sleep record that day. A dash denotes a future day. A zero is no recorded submission, not proof of no app use.</p>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-7">
+              {report.daily.map((d, i) => (
+                <div key={d.day} className={`rounded-lg border p-2 text-center ${d.day === report.today ? "border-blue-500 bg-blue-50" : d.users_recording === null ? "border-gray-200 bg-gray-50" : d.users_recording === 0 ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
+                  <div className="text-xs font-semibold text-gray-700">Day {i + 1}{d.day === report.today ? " · Today" : ""}</div>
+                  <div className="text-xs text-gray-600">{fmtDate(d.day)}</div>
+                  <div className="mt-1 text-xl font-bold text-gray-900">{d.users_recording ?? "—"}{d.users_recording !== null ? `/${s.enrolled}` : ""}</div>
+                  <div className="text-xs text-gray-600">{d.sleep_records === null ? "Not started" : `${d.sleep_records} records`}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="mt-6 rounded-xl border border-gray-200 bg-white p-4">
+            <h3 className="text-lg font-semibold text-gray-900">Individual participation</h3>
+            <p className="mt-1 text-sm text-gray-600">Use this to follow up with testers who have not registered or contributed. No sleep values, notes or investigation details are displayed.</p>
+            {report.testers.length === 0 ? <p className="mt-4 text-sm text-gray-600">No testers added to this round yet.</p> : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead><tr className="bg-gray-50 text-gray-700">
+                    {['Tester email', 'App account', 'Profile', 'Sleep days', 'Records', 'Last entry day', 'Started', 'Completed', 'Roster'].map((h) => <th key={h} scope="col" className="p-2 font-semibold whitespace-nowrap">{h}</th>)}
+                  </tr></thead>
+                  <tbody>{report.testers.map((t) => (
+                    <tr key={t.email} className="border-t border-gray-100 text-gray-900">
+                      <td className="p-2 break-all">{t.email}</td>
+                      <td className="p-2">{!t.registered_at ? "Not registered" : t.confirmed ? "Confirmed" : "Unconfirmed"}</td>
+                      <td className="p-2">{t.has_profile ? "Saved" : "Not saved"}</td>
+                      <td className="p-2 whitespace-nowrap">{t.sleep_days}/14</td>
+                      <td className="p-2">{t.sleep_records}</td>
+                      <td className="p-2 whitespace-nowrap">{fmtDate(t.last_sleep_day)}</td>
+                      <td className="p-2">{t.investigations_started}</td>
+                      <td className="p-2">{t.investigations_completed}</td>
+                      <td className="p-2"><button type="button" disabled={busy} onClick={() => { if (window.confirm(`Remove ${t.email} from this testing round? Their app account and records will not be deleted, but they will no longer count in this round.`)) void changeRoster("remove", [t.email]); }} className="text-sm text-red-700 underline disabled:opacity-50">Remove</button></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <p className="mt-4 text-xs leading-relaxed text-gray-600">Last refreshed: {new Date(report.generated_at).toLocaleString("en-AU", { timeZone: "Australia/Sydney" })} (Sydney). Counts use stored creation/completion timestamps, not app launches, login history or backdated sleep-night dates. Deleted records and changes to account emails can affect historical counts. The register reflects its current membership; it is not an immutable audit log.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function AdminPage() {
   const supabase = useMemo(() => createClient(), []);
 
@@ -322,6 +534,8 @@ export default function AdminPage() {
           {optionalWarning}
         </div>
       ) : null}
+
+      <ClosedTestingMonitor />
 
       {/* Simple overview */}
       <section className="mt-7 rounded-2xl border border-blue-200 bg-blue-50/40 p-6 shadow-sm">
