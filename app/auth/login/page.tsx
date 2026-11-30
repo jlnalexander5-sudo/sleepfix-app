@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
 
 const MIN_PASSWORD_LENGTH = 8;
 import { createClient } from "@/lib/supabase/client";
@@ -16,6 +17,13 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
+
+  // Preserve the normal sign-up-first entry; recovery links can return to sign-in.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("mode") === "login") {
+      setMode("login");
+    }
+  }, []);
 
   function track(eventName: string, params: Record<string, string> = {}) {
     if (typeof window === "undefined") return;
@@ -302,6 +310,12 @@ export default function LoginPage() {
                   </span>
                 )}
               </div>
+
+              {mode === "login" && (
+                <Link className="sf-forgot-link" href="/auth/forgot-password">
+                  Forgot your password?
+                </Link>
+              )}
 
               {msg ? <div className="sf-auth-message">{msg}</div> : null}
 
@@ -777,6 +791,20 @@ export default function LoginPage() {
 
         .sf-auth-input::placeholder {
           color: #93a4b7;
+        }
+
+        .sf-forgot-link {
+          justify-self: end;
+          color: var(--blue);
+          font-size: 14px;
+          line-height: 1.5;
+          text-decoration: underline;
+          padding: 4px 0;
+        }
+
+        .sf-forgot-link:focus-visible {
+          outline: 2px solid var(--blue);
+          outline-offset: 3px;
         }
 
         .sf-auth-message {
