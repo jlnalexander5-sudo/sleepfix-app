@@ -97,6 +97,25 @@ function formatMinutes(minutes: number | null) {
   return `${hours} hr ${remainder} min`;
 }
 
+function isCompleteObservation(observation: Observation) {
+  return Boolean(observation.factor_time_local) &&
+    observation.sleep_onset_minutes != null &&
+    observation.sleep_quality != null;
+}
+
+function scrollToSection(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function StepHeading({ number, children }: { number: number; children: React.ReactNode }) {
+  return (
+    <h2 className="flex items-start gap-3 text-xl font-semibold text-blue-900 sm:text-2xl">
+      <span className="flex min-h-[36px] shrink-0 items-center justify-center rounded-lg bg-blue-100 px-3 text-sm font-semibold text-blue-900">STEP {number}</span>
+      <span className="pt-1">{children}</span>
+    </h2>
+  );
+}
+
 function areaLabel(value: string) {
   return AREA_OPTIONS.find((item) => item.value === value)?.label ?? value;
 }
@@ -206,8 +225,6 @@ export default function HabitsPage() {
   const [expandedInvestigationId, setExpandedInvestigationId] = useState<
     string | null
   >(null);
-  const [selectedThresholdObservationId, setSelectedThresholdObservationId] =
-    useState<string | null>(null);
 
   const [factorName, setFactorName] = useState("");
   const [factorClassification, setFactorClassification] =
@@ -250,6 +267,9 @@ export default function HabitsPage() {
           ),
         )
     : [];
+
+  const completeObservations = activeObservations.filter(isCompleteObservation);
+  const hasUnsavedObservation = Boolean(editingObservationId || amountDegree.trim() || factorTime || sleepOnsetMinutes.trim() || sleepQuality);
 
   const completedInvestigations = investigations
     .filter((item) => item.status === "completed")
@@ -440,9 +460,9 @@ export default function HabitsPage() {
     setFactorName(note.factor_name);
     setError(null);
     setMessage(
-      `"${note.factor_name}" is ready in Start an Investigation. Choose its classification and area, then start when you are ready.`,
+      `"${note.factor_name}" is ready in Step 1. Choose its classification and area, then start the investigation in Step 2.`,
     );
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    scrollToSection("identify-factor");
   }
 
   async function startInvestigation() {
@@ -479,6 +499,7 @@ export default function HabitsPage() {
     setMessage("Investigation started.");
     await reloadData(userId);
     setSaving(false);
+    scrollToSection("investigate-factor");
   }
 
   function beginEditInvestigation() {
@@ -553,14 +574,13 @@ export default function HabitsPage() {
     setError(null);
     setMessage("");
 
-    window.scrollTo({
-      top: 0,
-      behavior: "smooth",
-    });
+    scrollToSection("observation-form");
   }
 
   async function saveObservation() {
-    if (!userId || !activeInvestigation) return;
+    if (!userId || !activeInvestigation || saving) return;
+    setError(null);
+    setMessage("");
 
     const onset =
       sleepOnsetMinutes.trim() === ""
@@ -648,39 +668,25 @@ export default function HabitsPage() {
     setSaving(false);
   }
 
-  async function finishInvestigation() {
-    if (!userId || !activeInvestigation || !selectedThresholdObservationId) {
-      setError(
-        "Select the observation that represents the threshold you want to record.",
-      );
-      return;
-    }
+  async function finishInvestigation(observationId: string) {
+    if (!userId || !activeInvestigation || saving || hasUnsavedObservation || editingInvestigation) return;
 
-    const thresholdObservation = observations.find(
-      (item) => item.id === selectedThresholdObservationId,
+    const thresholdObservation = activeObservations.find(
+      (item) => item.id === observationId,
     );
-
-    if (!thresholdObservation) {
-      setError("The selected threshold observation could not be found.");
-      return;
-    }
-
-    if (
-      !thresholdObservation.factor_time_local ||
-      thresholdObservation.sleep_onset_minutes == null ||
-      thresholdObservation.sleep_quality == null
-    ) {
-      setError(
-        "Complete the selected observation before using it as the threshold.",
-      );
+    if (!thresholdObservation || !isCompleteObservation(thresholdObservation)) {
+      setError("Complete the observation before finalising its threshold limit.");
+      setMessage("");
       return;
     }
 
     setSaving(true);
     setError(null);
     setMessage("");
+    let persisted = false;
 
-    const { error: updateError } = await supabase
+    try {
+      const { error: updateError } = await supabase
       .from("sleep_investigations")
       .update({
         status: "completed",
@@ -696,21 +702,24 @@ export default function HabitsPage() {
         threshold_is_dst: thresholdObservation.is_dst,
       })
       .eq("id", activeInvestigation.id)
-      .eq("user_id", userId);
-
-    if (updateError) {
-      setError(updateError.message);
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .select("id")
+      .single();
+      if (updateError) throw updateError;
+      persisted = true;
+      clearObservationForm();
+      setEditingInvestigation(false);
+      await reloadData(userId);
+      setMessage("Investigation completed and threshold added to your results.");
+      scrollToSection("contributing-factors");
+    } catch (err: any) {
+      setError(persisted
+        ? "The threshold was saved, but the page could not refresh. Reload the page to view your results."
+        : err?.message ?? "Unable to finalise the threshold. Please try again.");
+    } finally {
       setSaving(false);
-      return;
     }
-
-    setSelectedThresholdObservationId(null);
-    clearObservationForm();
-    setMessage(
-      "Investigation completed and threshold added to your results.",
-    );
-    await reloadData(userId);
-    setSaving(false);
   }
 
   async function continueInvestigation(investigation: Investigation) {
@@ -743,12 +752,10 @@ export default function HabitsPage() {
     }
 
     setExpandedInvestigationId(investigation.id);
-    setSelectedThresholdObservationId(
-      investigation.threshold_observation_id ?? null,
-    );
     setMessage(`Continuing investigation: ${investigation.factor_name}.`);
     await reloadData(userId);
     setSaving(false);
+    scrollToSection("investigate-factor");
   }
 
   function investigationObservations(investigationId: string) {
@@ -766,7 +773,39 @@ export default function HabitsPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-semibold tracking-tight text-blue-900">Investigation</h1>
 
-        <p className="mt-2 max-w-4xl text-neutral-700">
+        <section className="mt-4 rounded-xl border border-blue-200 bg-blue-50/30 p-4 sm:p-5">
+          <h2 className="text-xl font-semibold text-blue-900">Purpose of this page</h2>
+          <div className="mt-2 space-y-3 leading-relaxed text-neutral-700">
+            <p>Many contributing factors can disrupt your sleep. However, each factor may have a different threshold limit beyond which it begins to interfere with your sleep.</p>
+            <p>These threshold limits differ from person to person. Through investigation, you can gradually identify your own limits and build a personal reference of your findings.</p>
+            <p>Over time, this record allows you to refer back to your identified contributing factors and their threshold limits without having to remember them all.</p>
+          </div>
+          <h3 className="mt-5 text-lg font-semibold text-blue-900">Example of your completed findings over time</h3>
+          <div className="mt-3 overflow-x-auto rounded-lg border border-blue-200 bg-white">
+            <table className="w-full table-fixed border-collapse text-left text-sm sm:text-base">
+              <thead className="bg-blue-50">
+                <tr><th scope="col" className="p-2 sm:p-3">Contributing factor</th><th scope="col" className="p-2 sm:p-3">Threshold limit</th><th scope="col" className="p-2 sm:p-3">Sleep disruption</th></tr>
+              </thead>
+              <tbody>
+                {[
+                  ["Bedroom temperature", "Above 24°C", "Delayed sleep onset"],
+                  ["Coffee", "After 2 pm", "Delayed sleep onset"],
+                  ["Room noise", "Above 40 dB", "Frequent waking"],
+                  ["Coke drink (500 ml)", "After 3 pm", "Delayed sleep onset"],
+                  ["Evening meal", "Less than 2 hours before bed", "Interrupted sleep"],
+                ].map(([factor, threshold, effect]) => (
+                  <tr key={factor} className="border-t align-top">
+                    <td className="break-words p-2 sm:p-3">{factor}</td>
+                    <td className="break-words p-2 sm:p-3">{threshold}</td>
+                    <td className="break-words p-2 sm:p-3">{effect}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-sm text-neutral-700">Illustrative examples only. Your own threshold limits will be determined through your investigations.</p>
+        </section>
+        <p className="mt-4 max-w-4xl text-neutral-700">
           Investigate one possible contributing factor at a time. Start with
           the main factors that may be disrupting your sleep, beginning with
           the bedroom and bed environment. Once those main factors and their
@@ -848,15 +887,11 @@ export default function HabitsPage() {
         </details>
       </div>
 
-      {error ? (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">
-          {error}
-        </div>
-      ) : null}
-
-      {message ? (
-        <div className="mb-4 rounded-lg border border-green-200 bg-green-50 p-3 text-green-800">
-          {message}
+      {error || message ? (
+        <div className="sticky top-2 z-20 mb-4 space-y-2">
+          {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-800 shadow-sm">{error}</div> : null}
+          {message ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-800 shadow-sm">{message}</div> : null}
+          <button type="button" onClick={() => { setError(null); setMessage(""); }} className="rounded border bg-white px-3 py-1 text-sm text-neutral-700">Dismiss message</button>
         </div>
       ) : null}
 
@@ -867,9 +902,179 @@ export default function HabitsPage() {
       ) : null}
 
       {!loading ? (
-        <section className="mb-8 rounded-xl border border-blue-200 bg-blue-50/30 p-5">
-          <h2 className="text-xl font-semibold text-blue-900">Possible Factor Notes</h2>
+        <>
+          <section id="identify-factor" className="mb-6 scroll-mt-32 rounded-xl border border-blue-200 bg-blue-50/30 p-4 sm:p-5">
+            <StepHeading number={1}>Identify the contributing factor</StepHeading>
+            <p className="mt-2 text-neutral-700">What do you suspect is disrupting your sleep?</p>
+            {activeInvestigation ? (
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium text-green-700">
+                Active investigation
+              </div>
 
+              {!editingInvestigation ? (
+                <>
+                  <h2 className="mt-1 text-xl font-semibold">
+                    {activeInvestigation.factor_name}
+                  </h2>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                    <span className="rounded-full bg-neutral-100 px-3 py-1">
+                      {activeInvestigation.factor_classification === "main"
+                        ? "Main contributing factor"
+                        : "Secondary contributing factor"}
+                    </span>
+
+                    <span className="rounded-full bg-neutral-100 px-3 py-1">
+                      {areaLabel(activeInvestigation.investigation_area)}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={beginEditInvestigation}
+                      className="rounded-lg border border-neutral-300 px-3 py-1.5 font-medium hover:bg-neutral-50"
+                    >
+                      Edit investigation
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="mt-3 rounded-xl border border-neutral-200 p-4">
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <label className="grid gap-2">
+                      <span className="font-medium">
+                        Contributing factor
+                      </span>
+                      <input
+                        value={editFactorName}
+                        onChange={(e) =>
+                          setEditFactorName(e.target.value)
+                        }
+                        className="rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
+                      />
+                    </label>
+
+                    <label className="grid gap-2">
+                      <span className="font-medium">
+                        Factor classification
+                      </span>
+                      <select
+                        value={editFactorClassification}
+                        onChange={(e) =>
+                          setEditFactorClassification(
+                            e.target.value as FactorClassification,
+                          )
+                        }
+                        className="rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
+                      >
+                        <option value="main">
+                          Main contributing factor
+                        </option>
+                        <option value="secondary">
+                          Secondary contributing factor
+                        </option>
+                      </select>
+                    </label>
+
+                    <label className="grid gap-2">
+                      <span className="font-medium">
+                        Investigation area
+                      </span>
+                      <select
+                        value={editInvestigationArea}
+                        onChange={(e) =>
+                          setEditInvestigationArea(e.target.value)
+                        }
+                        className="rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
+                      >
+                        {AREA_OPTIONS.map((option) => (
+                          <option
+                            key={option.value}
+                            value={option.value}
+                          >
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={saveInvestigationDetails}
+                      disabled={saving || !editFactorName.trim()}
+                      className="rounded-xl bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                    >
+                      {saving ? "Saving…" : "Save investigation changes"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={cancelEditInvestigation}
+                      disabled={saving}
+                      className="rounded-xl border border-neutral-300 px-4 py-2 font-medium disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+            ) : (
+              <>
+          <div className="mt-5 grid gap-4 md:grid-cols-3">
+            <label className="grid gap-2">
+              <span className="font-medium">Factor being investigated</span>
+              <input
+                value={factorName}
+                onChange={(e) => setFactorName(e.target.value)}
+                className="rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
+                placeholder="e.g. bedroom temperature"
+              />
+            </label>
+
+            <label className="grid gap-2">
+              <span className="font-medium">Factor classification</span>
+              <select
+                value={factorClassification}
+                onChange={(e) =>
+                  setFactorClassification(
+                    e.target.value as FactorClassification,
+                  )
+                }
+                className="rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
+              >
+                <option value="main">Main contributing factor</option>
+                <option value="secondary">
+                  Secondary contributing factor
+                </option>
+              </select>
+            </label>
+
+            <label className="grid gap-2">
+              <span className="font-medium">Investigation area</span>
+              <select
+                value={investigationArea}
+                onChange={(e) => setInvestigationArea(e.target.value)}
+                className="rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
+              >
+                {AREA_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+              </>
+            )}
+            <details className="mt-5 rounded-xl border border-blue-200 bg-white p-4">
+              <summary className="cursor-pointer text-lg font-medium text-blue-900">Possible Factor Notes ({candidateNotes.length})</summary>
           <p className="mt-1 text-neutral-700">
             Keep a reference of anything you may want to investigate later, including factors that appeared to have no effect this time. A note is not treated as a cause or a completed investigation.
           </p>
@@ -882,7 +1087,7 @@ export default function HabitsPage() {
                 value={candidateDate}
                 max={toYMD(new Date())}
                 onChange={(e) => setCandidateDate(e.target.value)}
-                className="w-full rounded-lg border px-3 py-2"
+                className="w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
               />
             </label>
 
@@ -891,7 +1096,7 @@ export default function HabitsPage() {
               <input
                 value={candidateFactorName}
                 onChange={(e) => setCandidateFactorName(e.target.value)}
-                className="w-full rounded-lg border px-3 py-2"
+                className="w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
                 placeholder="e.g. cashew nuts"
               />
             </label>
@@ -903,7 +1108,7 @@ export default function HabitsPage() {
                 onChange={(e) =>
                   setCandidateEffect(e.target.value as CandidateNoteEffect)
                 }
-                className="w-full rounded-lg border px-3 py-2"
+                className="w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
               >
                 <option value="unknown">Not sure yet</option>
                 <option value="no_noticeable_effect">No noticeable sleep effect</option>
@@ -917,7 +1122,7 @@ export default function HabitsPage() {
                 value={candidateNoteText}
                 onChange={(e) => setCandidateNoteText(e.target.value)}
                 maxLength={1000}
-                className="min-h-[90px] w-full rounded-lg border px-3 py-2"
+                className="min-h-[90px] w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
                 placeholder="e.g. Ate a handful in the evening. Fell asleep normally and sleep seemed unaffected."
               />
             </label>
@@ -928,7 +1133,7 @@ export default function HabitsPage() {
               type="button"
               onClick={saveCandidateNote}
               disabled={saving || !candidateDate || !candidateFactorName.trim()}
-              className="rounded-xl bg-black px-5 py-3 font-semibold text-white disabled:opacity-50"
+              className="rounded-xl bg-blue-700 px-5 py-3 font-semibold text-white disabled:opacity-50"
             >
               {saving
                 ? "Saving…"
@@ -1006,195 +1211,28 @@ export default function HabitsPage() {
               </div>
             ) : null}
           </div>
-        </section>
-      ) : null}
+            </details>
+          </section>
 
-      {!loading && !activeInvestigation ? (
-        <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-5">
-          <h2 className="text-xl font-semibold text-amber-900">Start an Investigation</h2>
-
-          <p className="mt-1 text-neutral-600">
-            Begin with a main contributing factor in the bedroom or bed
-            environment. Move to secondary factors after the main factors have
-            been investigated.
-          </p>
-
-          <div className="mt-5 grid gap-4 md:grid-cols-3">
-            <label className="grid gap-2">
-              <span className="font-medium">Factor being investigated</span>
-              <input
-                value={factorName}
-                onChange={(e) => setFactorName(e.target.value)}
-                className="rounded-lg border px-3 py-2"
-                placeholder="e.g. bedroom temperature"
-              />
-            </label>
-
-            <label className="grid gap-2">
-              <span className="font-medium">Factor classification</span>
-              <select
-                value={factorClassification}
-                onChange={(e) =>
-                  setFactorClassification(
-                    e.target.value as FactorClassification,
-                  )
-                }
-                className="rounded-lg border px-3 py-2"
-              >
-                <option value="main">Main contributing factor</option>
-                <option value="secondary">
-                  Secondary contributing factor
-                </option>
-              </select>
-            </label>
-
-            <label className="grid gap-2">
-              <span className="font-medium">Investigation area</span>
-              <select
-                value={investigationArea}
-                onChange={(e) => setInvestigationArea(e.target.value)}
-                className="rounded-lg border px-3 py-2"
-              >
-                {AREA_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
+          <section id="investigate-factor" className="mb-6 scroll-mt-32 rounded-xl border border-blue-200 bg-blue-50/30 p-4 sm:p-5">
+            <StepHeading number={2}>Start the investigation (with the threshold)</StepHeading>
+            <p className="mt-2 text-neutral-700">Investigate the factor under different conditions, amounts, degrees or times to determine its disruptive limit.</p>
+            {!activeInvestigation ? (
+              <>
+                <p className="mt-3 text-neutral-700">{factorName.trim() ? `Factor to investigate: ${factorName.trim()}` : "Identify the contributing factor in Step 1 before starting."}</p>
           <button
             type="button"
             onClick={startInvestigation}
             disabled={!userId || !factorName.trim() || saving}
-            className="mt-5 rounded-xl bg-black px-5 py-3 font-medium text-white disabled:opacity-50"
+            className="mt-5 rounded-xl bg-blue-700 px-5 py-3 font-medium text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saving ? "Starting…" : "Start investigation"}
           </button>
-        </section>
-      ) : null}
-
-      {!loading && activeInvestigation ? (
-        <section className="rounded-xl border border-emerald-200 bg-emerald-50/45 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium uppercase tracking-wide text-green-700">
-                Active investigation
-              </div>
-
-              {!editingInvestigation ? (
-                <>
-                  <h2 className="mt-1 text-2xl font-semibold">
-                    {activeInvestigation.factor_name}
-                  </h2>
-
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    <span className="rounded-full bg-neutral-100 px-3 py-1">
-                      {activeInvestigation.factor_classification === "main"
-                        ? "Main contributing factor"
-                        : "Secondary contributing factor"}
-                    </span>
-
-                    <span className="rounded-full bg-neutral-100 px-3 py-1">
-                      {areaLabel(activeInvestigation.investigation_area)}
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={beginEditInvestigation}
-                      className="rounded-lg border border-neutral-300 px-3 py-1.5 font-medium hover:bg-neutral-50"
-                    >
-                      Edit investigation
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <div className="mt-3 rounded-xl border border-neutral-200 p-4">
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <label className="grid gap-2">
-                      <span className="font-medium">
-                        Contributing factor
-                      </span>
-                      <input
-                        value={editFactorName}
-                        onChange={(e) =>
-                          setEditFactorName(e.target.value)
-                        }
-                        className="rounded-lg border px-3 py-2"
-                      />
-                    </label>
-
-                    <label className="grid gap-2">
-                      <span className="font-medium">
-                        Factor classification
-                      </span>
-                      <select
-                        value={editFactorClassification}
-                        onChange={(e) =>
-                          setEditFactorClassification(
-                            e.target.value as FactorClassification,
-                          )
-                        }
-                        className="rounded-lg border px-3 py-2"
-                      >
-                        <option value="main">
-                          Main contributing factor
-                        </option>
-                        <option value="secondary">
-                          Secondary contributing factor
-                        </option>
-                      </select>
-                    </label>
-
-                    <label className="grid gap-2">
-                      <span className="font-medium">
-                        Investigation area
-                      </span>
-                      <select
-                        value={editInvestigationArea}
-                        onChange={(e) =>
-                          setEditInvestigationArea(e.target.value)
-                        }
-                        className="rounded-lg border px-3 py-2"
-                      >
-                        {AREA_OPTIONS.map((option) => (
-                          <option
-                            key={option.value}
-                            value={option.value}
-                          >
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap gap-3">
-                    <button
-                      type="button"
-                      onClick={saveInvestigationDetails}
-                      disabled={saving || !editFactorName.trim()}
-                      className="rounded-xl bg-black px-4 py-2 font-semibold text-white disabled:opacity-50"
-                    >
-                      {saving ? "Saving…" : "Save investigation changes"}
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={cancelEditInvestigation}
-                      disabled={saving}
-                      className="rounded-xl border border-neutral-300 px-4 py-2 font-medium disabled:opacity-50"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-6 rounded-xl border border-emerald-200 bg-white/85 p-4">
+              </>
+            ) : (
+              <>
+                <p className="mt-3 text-neutral-700">Active investigation: <span className="font-medium">{activeInvestigation.factor_name}</span></p>
+          <div id="observation-form" className="mt-5 scroll-mt-32 rounded-xl border border-blue-200 bg-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="text-lg font-semibold">
                 {editingObservationId
@@ -1206,10 +1244,12 @@ export default function HabitsPage() {
                 <button
                   type="button"
                   onClick={clearObservationForm}
-                  className="rounded-lg border px-3 py-2 text-sm font-medium"
+                  className="rounded-lg border px-3 py-2 text-base font-normal text-neutral-900 text-sm font-medium"
                 >
                   Cancel edit
                 </button>
+              ) : hasUnsavedObservation ? (
+                <button type="button" onClick={clearObservationForm} disabled={saving} className="rounded-lg border px-3 py-2 text-sm font-medium">Clear observation</button>
               ) : null}
             </div>
 
@@ -1221,7 +1261,7 @@ export default function HabitsPage() {
                   value={observationDate}
                   max={toYMD(new Date())}
                   onChange={(e) => setObservationDate(e.target.value)}
-                  className="w-full rounded-lg border px-3 py-2"
+                  className="w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
                 />
               </label>
 
@@ -1230,7 +1270,7 @@ export default function HabitsPage() {
                 <input
                   value={amountDegree}
                   onChange={(e) => setAmountDegree(e.target.value)}
-                  className="w-full rounded-lg border px-3 py-2"
+                  className="w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
                   placeholder="e.g. 22 degrees, 500 ml, 30 min"
                 />
               </label>
@@ -1241,7 +1281,7 @@ export default function HabitsPage() {
                   type="time"
                   value={factorTime}
                   onChange={(e) => setFactorTime(e.target.value)}
-                  className="w-full rounded-lg border px-3 py-2"
+                  className="w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
                 />
               </label>
 
@@ -1256,7 +1296,7 @@ export default function HabitsPage() {
                     onChange={(e) =>
                       setSleepOnsetMinutes(e.target.value)
                     }
-                    className="min-w-0 flex-1 rounded-lg border px-3 py-2"
+                    className="min-w-0 flex-1 rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
                     placeholder="30"
                   />
                   <span className="shrink-0 text-sm text-neutral-500">
@@ -1273,7 +1313,7 @@ export default function HabitsPage() {
                 <select
                   value={sleepQuality}
                   onChange={(e) => setSleepQuality(e.target.value)}
-                  className="w-full rounded-lg border px-3 py-2"
+                  className="w-full rounded-lg border px-3 py-2 text-base font-normal text-neutral-900"
                 >
                   <option value="">No entry yet</option>
                   {Array.from({ length: 10 }, (_, i) => i + 1).map(
@@ -1301,8 +1341,8 @@ export default function HabitsPage() {
             <button
               type="button"
               onClick={saveObservation}
-              disabled={saving}
-              className="mt-5 rounded-xl bg-black px-5 py-3 font-medium text-white disabled:opacity-50"
+              disabled={saving || !observationDate || !amountDegree.trim()}
+              className="mt-5 rounded-xl bg-blue-700 px-5 py-3 font-medium text-white disabled:opacity-50"
             >
               {saving
                 ? "Saving…"
@@ -1312,20 +1352,17 @@ export default function HabitsPage() {
             </button>
           </div>
 
-          <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-            <h3 className="text-lg font-medium text-amber-900">Investigation History</h3>
+          <div className="mt-6 rounded-xl border border-blue-200 bg-white p-4">
+            <h3 className="text-lg font-medium text-blue-900">Investigation History</h3>
 
             <p className="mt-1 text-sm text-neutral-600">
-              All observations remain attached to this investigation. Edit any
-              observation if you entered something incorrectly. Select the
-              observation that represents the threshold you want to record.
+              Every saved observation automatically updates this history. Edit any observation if you entered something incorrectly.
             </p>
 
             <div className="mt-4 overflow-x-auto rounded-xl border">
               <table className="min-w-full border-collapse text-sm">
-                <thead className="bg-amber-100/70">
+                <thead className="bg-blue-50">
                   <tr className="border-b text-left">
-                    <th className="px-3 py-3">Threshold</th>
                     <th className="px-3 py-3">Date</th>
                     <th className="px-3 py-3">Amount / degree</th>
                     <th className="px-3 py-3">Time</th>
@@ -1342,25 +1379,6 @@ export default function HabitsPage() {
                       key={observation.id}
                       className="border-b last:border-b-0"
                     >
-                      <td className="px-3 py-3">
-                        <input
-                          type="radio"
-                          name="threshold"
-                          checked={
-                            selectedThresholdObservationId ===
-                            observation.id
-                          }
-                          onChange={() =>
-                            setSelectedThresholdObservationId(
-                              observation.id,
-                            )
-                          }
-                          aria-label={`Use ${formatDate(
-                            observation.observation_date,
-                          )} as threshold`}
-                        />
-                      </td>
-
                       <td className="px-3 py-3">
                         {formatDate(observation.observation_date)}
                       </td>
@@ -1408,7 +1426,7 @@ export default function HabitsPage() {
                   {!activeObservations.length ? (
                     <tr>
                       <td
-                        colSpan={8}
+                        colSpan={7}
                         className="px-3 py-5 text-center text-neutral-500"
                       >
                         No observations saved yet.
@@ -1419,27 +1437,89 @@ export default function HabitsPage() {
               </table>
             </div>
 
-            <button
-              type="button"
-              onClick={finishInvestigation}
-              disabled={
-                saving ||
-                !activeObservations.length ||
-                !selectedThresholdObservationId
-              }
-              className="mt-5 rounded-xl bg-black px-5 py-3 font-semibold text-white disabled:opacity-50"
-            >
-              {saving
-                ? "Saving…"
-                : "Finish investigation and save threshold"}
-            </button>
+          </div>
+              </>
+            )}
+          </section>
+
+          <section id="finalise-threshold" className="mb-6 scroll-mt-32 rounded-xl border border-emerald-300 bg-emerald-50/40 p-4 sm:p-5">
+            <StepHeading number={3}>Finalise the threshold limit</StepHeading>
+            <p className="mt-2 text-neutral-700">At what point does the contributing factor begin to disrupt your sleep?</p>
+            <p className="mt-2 text-neutral-700">Once you are satisfied that the disruptive threshold has been identified, finalise the investigation. Your finding will automatically appear in Contributing Factors Disrupting Your Sleep and Results.</p>
+            {!activeInvestigation ? (
+              <p className="mt-4 rounded-lg border bg-white p-4 text-neutral-700">Start an investigation in Step 2 to record your observations.</p>
+            ) : !completeObservations.length ? (
+              <p className="mt-4 rounded-lg border bg-white p-4 text-neutral-700">Complete an observation in Step 2, including the time the factor occurred, time to fall asleep and after-sleep quality, before finalising a threshold.</p>
+            ) : (
+              <div className="mt-4 space-y-3">
+                <p className="text-neutral-700">Finalise the observation that represents your threshold limit. This completes the investigation and saves the finding in one action. If you are not yet satisfied, continue recording observations in Step 2.</p>
+                {(hasUnsavedObservation || editingInvestigation) ? <p role="status" className="text-neutral-700">Save or clear the current observation, or finish editing the investigation, before finalising.</p> : null}
+                {completeObservations.map((observation) => (
+                  <div key={observation.id} className="rounded-xl border border-emerald-200 bg-white p-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h3 className="break-words text-lg font-medium text-emerald-900">{observation.amount_degree} · {formatClock(observation.factor_time_local)}</h3>
+                      <span className="text-sm text-neutral-600">{formatDate(observation.observation_date)}</span>
+                    </div>
+                    <p className="mt-2 text-neutral-700">Time to fall asleep: {formatMinutes(observation.sleep_onset_minutes)} · After-sleep quality: {observation.sleep_quality} / 10</p>
+                    <button type="button" onClick={() => finishInvestigation(observation.id)} disabled={saving || hasUnsavedObservation || editingInvestigation || !userId} className="mt-3 min-h-[44px] rounded-lg bg-emerald-700 px-4 py-3 font-medium text-white disabled:cursor-not-allowed disabled:opacity-60">
+                      Finalise this threshold limit
+                    </button>
+                  </div>
+                ))}
+                {activeObservations.length > completeObservations.length ? <p className="text-sm text-neutral-700">Incomplete observations remain in Investigation History and can be edited in Step 2.</p> : null}
+              </div>
+            )}
+          </section>
+        </>
+      ) : null}
+
+      {!loading ? (
+        <section id="contributing-factors" className="mt-6 scroll-mt-32 rounded-xl border border-violet-200 bg-violet-50/45 p-4 sm:p-5">
+          <h2 className="text-xl font-semibold text-violet-900">Contributing Factors Disrupting Your Sleep</h2>
+          <p className="mt-2 text-neutral-700">Your permanent personal reference table containing all your finalised contributing factors and their threshold limits.</p>
+          <div className="mt-4 overflow-x-auto rounded-lg border bg-white">
+            <table className="w-full table-fixed border-collapse text-left text-sm sm:text-base">
+              <thead className="bg-violet-100/70">
+                <tr>
+                  <th scope="col" className="p-2 sm:p-3">Contributing factor</th>
+                  <th scope="col" className="p-2 sm:p-3">Threshold limit</th>
+                  <th scope="col" className="p-2 sm:p-3">Recorded sleep response</th>
+                </tr>
+              </thead>
+              <tbody>
+                {completedInvestigations.map((investigation) => (
+                  <tr key={investigation.id} className="border-t align-top">
+                    <td className="break-words p-2 sm:p-3">
+                      <div className="font-medium">{investigation.factor_name}</div>
+                      <div className="mt-1 text-sm text-neutral-700">{investigation.factor_classification === "main" ? "Main" : "Secondary"} · {areaLabel(investigation.investigation_area)}</div>
+                      <button type="button" onClick={() => {
+                        setExpandedInvestigationId(investigation.id);
+                        const records = document.getElementById("investigation-records") as HTMLDetailsElement | null;
+                        if (records) records.open = true;
+                        scrollToSection("investigation-records");
+                      }} className="mt-2 min-h-[44px] text-left text-sm font-medium text-blue-800 underline">View record</button>
+                    </td>
+                    <td className="break-words p-2 sm:p-3">
+                      <div className="font-medium">{investigation.threshold_amount_degree ?? "—"}</div>
+                      <div className="mt-1 text-sm text-neutral-700">Recorded time: {formatClock(investigation.threshold_time_local)}</div>
+                      <div className="mt-1 text-sm text-neutral-700">{investigation.threshold_is_dst == null ? "—" : investigation.threshold_is_dst ? "DST" : "Standard time"}</div>
+                    </td>
+                    <td className="break-words p-2 sm:p-3">
+                      <div>Time to fall asleep: {formatMinutes(investigation.threshold_sleep_onset_minutes)}</div>
+                      <div className="mt-1">After-sleep quality: {investigation.threshold_sleep_quality != null ? `${investigation.threshold_sleep_quality} / 10` : "—"}</div>
+                    </td>
+                  </tr>
+                ))}
+                {!completedInvestigations.length ? <tr><td colSpan={3} className="p-4 text-center text-neutral-600">Your findings will appear here as you complete investigations.</td></tr> : null}
+              </tbody>
+            </table>
           </div>
         </section>
       ) : null}
 
       {!loading ? (
-        <section className="mt-8 rounded-xl border border-indigo-200 bg-indigo-50/45 p-5">
-          <h2 className="text-xl font-semibold text-indigo-900">Investigation Records</h2>
+        <details id="investigation-records" className="mt-6 scroll-mt-32 rounded-xl border border-indigo-200 bg-indigo-50/45 p-4 sm:p-5">
+          <summary className="cursor-pointer text-xl font-semibold text-indigo-900">Investigation Records ({investigations.length})</summary>
 
           <p className="mt-1 text-neutral-600">
             Completed investigations remain here as inactive records. Nothing
@@ -1450,8 +1530,7 @@ export default function HabitsPage() {
             {investigations.map((investigation) => {
               const rows = investigationObservations(investigation.id);
               const expanded =
-                expandedInvestigationId === investigation.id ||
-                investigation.status === "active";
+                expandedInvestigationId === investigation.id;
 
               return (
                 <div
@@ -1467,6 +1546,7 @@ export default function HabitsPage() {
                           : investigation.id,
                       )
                     }
+                    aria-expanded={expanded}
                     className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left"
                   >
                     <div>
@@ -1493,6 +1573,7 @@ export default function HabitsPage() {
                         ? "Active"
                         : "Inactive"}
                     </span>
+                    <span className="text-sm font-medium text-blue-800">{expanded ? "Hide details" : "View details"}</span>
                   </button>
 
                   {expanded ? (
@@ -1578,98 +1659,9 @@ export default function HabitsPage() {
               </div>
             ) : null}
           </div>
-        </section>
+        </details>
       ) : null}
 
-      {!loading ? (
-        <section className="mt-8 rounded-xl border border-violet-200 bg-violet-50/45 p-5">
-          <h2 className="text-xl font-semibold text-violet-900">
-            Contributing Factors Disrupting Your Sleep
-          </h2>
-
-          <p className="mt-1 text-neutral-600">
-            This table builds as you complete investigations and record the
-            threshold that you are satisfied with.
-          </p>
-
-          <div className="mt-4 overflow-x-auto rounded-xl border">
-            <table className="min-w-full border-collapse text-sm">
-              <thead className="bg-violet-100/70">
-                <tr className="border-b text-left">
-                  <th className="px-3 py-3">Contributing factor</th>
-                  <th className="px-3 py-3">Type</th>
-                  <th className="px-3 py-3">Area</th>
-                  <th className="px-3 py-3">Amount / degree</th>
-                  <th className="px-3 py-3">Indicated threshold</th>
-                  <th className="px-3 py-3">Time to fall asleep</th>
-                  <th className="px-3 py-3">After-sleep quality</th>
-                  <th className="px-3 py-3">DST context</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {completedInvestigations.map((investigation) => (
-                  <tr
-                    key={investigation.id}
-                    className="cursor-pointer border-b last:border-b-0 hover:bg-neutral-50"
-                    onClick={() =>
-                      setExpandedInvestigationId(investigation.id)
-                    }
-                  >
-                    <td className="px-3 py-3 font-semibold">
-                      {investigation.factor_name}
-                    </td>
-                    <td className="px-3 py-3">
-                      {investigation.factor_classification === "main"
-                        ? "Main"
-                        : "Secondary"}
-                    </td>
-                    <td className="px-3 py-3">
-                      {areaLabel(investigation.investigation_area)}
-                    </td>
-                    <td className="px-3 py-3">
-                      {investigation.threshold_amount_degree ?? "—"}
-                    </td>
-                    <td className="px-3 py-3">
-                      {formatClock(
-                        investigation.threshold_time_local,
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      {formatMinutes(
-                        investigation.threshold_sleep_onset_minutes,
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      {investigation.threshold_sleep_quality != null
-                        ? `${investigation.threshold_sleep_quality} / 10`
-                        : "—"}
-                    </td>
-                    <td className="px-3 py-3">
-                      {investigation.threshold_is_dst == null
-                        ? "—"
-                        : investigation.threshold_is_dst
-                          ? "DST"
-                          : "Standard time"}
-                    </td>
-                  </tr>
-                ))}
-
-                {!completedInvestigations.length ? (
-                  <tr>
-                    <td
-                      colSpan={8}
-                      className="px-3 py-5 text-center text-neutral-500"
-                    >
-                      No completed investigations yet.
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      ) : null}
     </main>
   );
 }
