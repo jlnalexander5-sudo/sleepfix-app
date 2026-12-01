@@ -745,6 +745,7 @@ export default function LoginPage() {
           padding: 0 14px;
           color: #10243f;
           font: inherit;
+          font-weight: 400;
           outline: none;
         }
 
