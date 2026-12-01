@@ -1212,7 +1212,7 @@ export default function HabitsPage() {
           </section>
 
           <section id="investigate-factor" className="mb-6 scroll-mt-32 rounded-xl border border-blue-200 bg-blue-50/30 p-4 sm:p-5">
-            <StepHeading number={2}>Start the investigation (with the threshold)</StepHeading>
+            <StepHeading number={2}>Identify threshold</StepHeading>
             <p className="mt-2 text-neutral-700">Investigate the factor under different conditions, amounts, degrees or times to determine its disruptive limit.</p>
             {!activeInvestigation ? (
               <>
