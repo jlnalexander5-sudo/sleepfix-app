@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 
 const ADMIN_EMAIL = "jlnalexander5@gmail.com";
@@ -124,8 +123,8 @@ function OverviewCard({
 }) {
   return (
     <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div className="text-sm font-bold uppercase tracking-wide text-gray-600">{title}</div>
-      <div className="mt-2 text-3xl font-extrabold text-gray-900">{value}</div>
+      <div className="text-sm font-normal uppercase tracking-wide text-gray-600">{title}</div>
+      <div className="mt-2 text-3xl font-medium text-gray-900">{value}</div>
       <div className="mt-2 text-sm leading-relaxed text-gray-600">{note}</div>
     </div>
   );
@@ -252,10 +251,10 @@ function ClosedTestingMonitor() {
     <section className="mt-7 rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-2xl font-extrabold text-blue-900">Closed Testing Monitor</h2>
+          <h2 className="text-2xl font-medium text-blue-900">Closed Testing Monitor</h2>
           <p className="mt-1 text-sm text-gray-700">Track designated testers over 14 consecutive Sydney calendar days. Participation counts only, not sleep or investigation contents.</p>
         </div>
-        <button type="button" disabled={busy} onClick={() => setRefresh((n) => n + 1)} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-900 disabled:opacity-50">Refresh activity</button>
+        <button type="button" disabled={busy} onClick={() => setRefresh((n) => n + 1)} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-medium text-blue-900 disabled:opacity-50">Refresh activity</button>
       </div>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <label className="block text-sm font-medium text-gray-800">
@@ -280,10 +279,10 @@ function ClosedTestingMonitor() {
       {report && s && (
         <>
           <div className="mt-5 rounded-xl border border-blue-200 bg-white p-4">
-            <h3 className="text-lg font-semibold text-gray-900">Tester register</h3>
+            <h3 className="text-lg font-medium text-gray-900">Tester register</h3>
             <p className="mt-1 text-sm text-gray-600">Enter the email addresses testers will actually use to register in SleepFixMe, one per line (or separated by commas). These can differ from their Google Play email addresses. Only add consenting testers.</p>
             <textarea aria-label="Tester account email addresses" value={emails} onChange={(e) => setEmails(e.target.value)} disabled={busy} rows={4} className="mt-3 w-full rounded-lg border border-gray-300 bg-white p-3 text-sm text-gray-900" placeholder="tester@example.com" />
-            <button type="button" disabled={busy || addList.length === 0 || addList.length > 100} onClick={() => void changeRoster("add", addList)} className="mt-2 rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : `Add testers${addList.length ? ` (${addList.length})` : ""}`}</button>
+            <button type="button" disabled={busy || addList.length === 0 || addList.length > 100} onClick={() => void changeRoster("add", addList)} className="mt-2 rounded-lg bg-blue-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{saving ? "Saving…" : `Add testers${addList.length ? ` (${addList.length})` : ""}`}</button>
             <p className="mt-2 text-xs text-gray-600">Adding an address does not create an app account or enrol anyone in Google Play.</p>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -297,27 +296,27 @@ function ClosedTestingMonitor() {
             <OverviewCard title="Investigations completed" value={s.investigations_completed} note="Investigations currently marked completed, with completion dates inside the round." />
           </div>
           <div className="mt-6 rounded-xl border border-gray-200 bg-white p-4">
-            <h3 className="text-lg font-semibold text-gray-900">14-day participation tracker</h3>
+            <h3 className="text-lg font-medium text-gray-900">14-day participation tracker</h3>
             <p className="mt-1 text-sm text-gray-600">Each number is the distinct testers who created a sleep record that day. A dash denotes a future day. A zero is no recorded submission, not proof of no app use.</p>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-7">
               {report.daily.map((d, i) => (
                 <div key={d.day} className={`rounded-lg border p-2 text-center ${d.day === report.today ? "border-blue-500 bg-blue-50" : d.users_recording === null ? "border-gray-200 bg-gray-50" : d.users_recording === 0 ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50"}`}>
-                  <div className="text-xs font-semibold text-gray-700">Day {i + 1}{d.day === report.today ? " · Today" : ""}</div>
+                  <div className="text-xs font-medium text-gray-700">Day {i + 1}{d.day === report.today ? " · Today" : ""}</div>
                   <div className="text-xs text-gray-600">{fmtDate(d.day)}</div>
-                  <div className="mt-1 text-xl font-bold text-gray-900">{d.users_recording ?? "—"}{d.users_recording !== null ? `/${s.enrolled}` : ""}</div>
+                  <div className="mt-1 text-xl font-medium text-gray-900">{d.users_recording ?? "—"}{d.users_recording !== null ? `/${s.enrolled}` : ""}</div>
                   <div className="text-xs text-gray-600">{d.sleep_records === null ? "Not started" : `${d.sleep_records} records`}</div>
                 </div>
               ))}
             </div>
           </div>
           <div className="mt-6 rounded-xl border border-gray-200 bg-white p-4">
-            <h3 className="text-lg font-semibold text-gray-900">Individual participation</h3>
+            <h3 className="text-lg font-medium text-gray-900">Individual participation</h3>
             <p className="mt-1 text-sm text-gray-600">Use this to follow up with testers who have not registered or contributed. No sleep values, notes or investigation details are displayed.</p>
             {report.testers.length === 0 ? <p className="mt-4 text-sm text-gray-600">No testers added to this round yet.</p> : (
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full border-collapse text-left text-sm">
                   <thead><tr className="bg-gray-50 text-gray-700">
-                    {['Tester email', 'App account', 'Profile', 'Sleep days', 'Records', 'Last entry day', 'Started', 'Completed', 'Roster'].map((h) => <th key={h} scope="col" className="p-2 font-semibold whitespace-nowrap">{h}</th>)}
+                    {['Tester email', 'App account', 'Profile', 'Sleep days', 'Records', 'Last entry day', 'Started', 'Completed', 'Roster'].map((h) => <th key={h} scope="col" className="p-2 font-medium whitespace-nowrap">{h}</th>)}
                   </tr></thead>
                   <tbody>{report.testers.map((t) => (
                     <tr key={t.email} className="border-t border-gray-100 text-gray-900">
@@ -355,6 +354,8 @@ export default function AdminPage() {
   const [candidateNotes, setCandidateNotes] = useState<CandidateNoteRow[]>([]);
   const [feedback, setFeedback] = useState<EngineFeedbackRow[]>([]);
   const [optionalWarning, setOptionalWarning] = useState<string | null>(null);
+  const [overviewRefresh, setOverviewRefresh] = useState(0);
+  const [refreshingOverview, setRefreshingOverview] = useState(false);
   const [dateWindow, setDateWindow] = useState<{ today: string; weekStart: string } | null>(null);
 
   useEffect(() => {
@@ -372,91 +373,73 @@ export default function AdminPage() {
     let cancelled = false;
 
     async function loadAdmin() {
-      setLoading(true);
+      setRefreshingOverview(true);
       setError(null);
       setOptionalWarning(null);
 
-      const { data: authData, error: authErr } = await supabase.auth.getUser();
-      const email = authData?.user?.email ?? "";
-
-      if (authErr || email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-        if (!cancelled) {
+      try {
+        const { data: authData, error: authErr } = await supabase.auth.getUser();
+        const email = authData?.user?.email ?? "";
+        if (cancelled) return;
+        if (authErr || email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
           setAccessDenied(true);
-          setLoading(false);
+          return;
         }
-        return;
+        setAccessDenied(false);
+
+        const [nightRes, investigationRes, feedbackRes] = await Promise.all([
+          supabase
+            .from("sleep_nights")
+            .select(
+              "id,user_id,created_at,local_date,sleep_quality,sleep_latency_choice,wake_ups_choice,wake_recovery_choice",
+            )
+            .order("local_date", { ascending: false, nullsFirst: false })
+            .order("created_at", { ascending: false })
+            .limit(500),
+
+          // The same database-side administrator guard used by the tester monitor.
+          // Only the existing investigation and candidate-note fields are returned.
+          supabase.rpc("sf_admin_investigation_overview"),
+
+          supabase
+            .from("sleep_engine_feedback")
+            .select(
+              "id,user_id,local_date,engine_category,engine_protocol,user_agreed,missing_reason,created_at",
+            )
+            .order("created_at", { ascending: false })
+            .limit(200),
+        ]);
+        if (cancelled) return;
+        if (nightRes.error) throw nightRes.error;
+        if (investigationRes.error) throw investigationRes.error;
+
+        const report = investigationRes.data as unknown as {
+          investigations: InvestigationRow[];
+          candidate_notes: CandidateNoteRow[];
+        } | null;
+        if (!report || !Array.isArray(report.investigations) || !Array.isArray(report.candidate_notes)) {
+          throw new Error("The Admin investigation report is unavailable.");
+        }
+        setNights((nightRes.data ?? []) as unknown as SleepNightAdminRow[]);
+        setInvestigations(report.investigations);
+        setCandidateNotes(report.candidate_notes);
+
+        if (feedbackRes.error) {
+          setFeedback([]);
+          setOptionalWarning("Protocol feedback could not be loaded.");
+        } else {
+          setFeedback((feedbackRes.data ?? []) as unknown as EngineFeedbackRow[]);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String((err as { message?: string })?.message ?? "Could not load the Admin overview."));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+          setRefreshingOverview(false);
+        }
       }
-
-      const [nightRes, investigationRes, candidateRes, feedbackRes] = await Promise.all([
-        supabase
-          .from("sleep_nights")
-          .select(
-            "id,user_id,created_at,local_date,sleep_quality,sleep_latency_choice,wake_ups_choice,wake_recovery_choice",
-          )
-          .order("local_date", { ascending: false, nullsFirst: false })
-          .order("created_at", { ascending: false })
-          .limit(500),
-
-        supabase
-          .from("sleep_investigations")
-          .select(
-            "id,user_id,factor_name,factor_classification,investigation_area,status,threshold_amount_degree,threshold_time_local,completed_at,created_at",
-          )
-          .order("created_at", { ascending: false })
-          .limit(500),
-
-        supabase
-          .from("sleep_investigation_candidate_notes")
-          .select("id,user_id,note_date,factor_name,effect_observed,note_text,created_at")
-          .order("note_date", { ascending: false })
-          .order("created_at", { ascending: false })
-          .limit(100),
-
-        supabase
-          .from("sleep_engine_feedback")
-          .select(
-            "id,user_id,local_date,engine_category,engine_protocol,user_agreed,missing_reason,created_at",
-          )
-          .order("created_at", { ascending: false })
-          .limit(200),
-      ]);
-
-      if (cancelled) return;
-
-      if (nightRes.error) {
-        setError(nightRes.error.message);
-        setLoading(false);
-        return;
-      }
-
-      if (investigationRes.error) {
-        setError(investigationRes.error.message);
-        setLoading(false);
-        return;
-      }
-
-      setNights((nightRes.data ?? []) as unknown as SleepNightAdminRow[]);
-      setInvestigations((investigationRes.data ?? []) as unknown as InvestigationRow[]);
-
-      if (candidateRes.error) {
-        setCandidateNotes([]);
-        setOptionalWarning("Possible-factor notes could not be loaded.");
-      } else {
-        setCandidateNotes((candidateRes.data ?? []) as unknown as CandidateNoteRow[]);
-      }
-
-      if (feedbackRes.error) {
-        setFeedback([]);
-        setOptionalWarning((current) =>
-          current
-            ? `${current} Protocol feedback could not be loaded.`
-            : "Protocol feedback could not be loaded.",
-        );
-      } else {
-        setFeedback((feedbackRes.data ?? []) as unknown as EngineFeedbackRow[]);
-      }
-
-      setLoading(false);
     }
 
     loadAdmin();
@@ -464,7 +447,7 @@ export default function AdminPage() {
     return () => {
       cancelled = true;
     };
-  }, [supabase]);
+  }, [supabase, overviewRefresh]);
 
   const summary = useMemo(() => {
     const weekStart = dateWindow?.weekStart ?? "";
@@ -509,7 +492,7 @@ export default function AdminPage() {
   if (accessDenied) {
     return (
       <div className="mx-auto max-w-4xl p-7">
-        <h1 className="text-3xl font-extrabold text-blue-900">Admin</h1>
+        <h1 className="text-3xl font-medium text-blue-900">Admin</h1>
         <p className="mt-3 text-gray-700">Access denied.</p>
       </div>
     );
@@ -517,7 +500,7 @@ export default function AdminPage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-8">
-      <h1 className="text-3xl font-extrabold tracking-tight text-blue-900">Admin</h1>
+      <h1 className="text-3xl font-medium tracking-tight text-blue-900">Admin</h1>
       <p className="mt-2 max-w-4xl text-gray-700">
         A practical overview of what people are doing in SleepFix, what they are investigating,
         and where the interpretation engine may be missing something.
@@ -537,9 +520,17 @@ export default function AdminPage() {
 
       <ClosedTestingMonitor />
 
+      <div className="mt-7 flex flex-wrap items-center gap-3">
+        <button type="button" disabled={refreshingOverview} onClick={() => setOverviewRefresh((n) => n + 1)} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-medium text-blue-900 disabled:opacity-50">Refresh overview</button>
+        {refreshingOverview && <span role="status" className="text-sm text-gray-700">Refreshing overview…</span>}
+      </div>
+      {error ? (
+        <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-red-900">The general Admin overview could not be loaded. Refresh the overview to retry. The Closed Testing Monitor is independent.</p>
+      ) : (
+      <>
       {/* Simple overview */}
       <section className="mt-7 rounded-2xl border border-blue-200 bg-blue-50/40 p-6 shadow-sm">
-        <h2 className="text-2xl font-extrabold text-gray-900">At a glance</h2>
+        <h2 className="text-2xl font-medium text-gray-900">At a glance</h2>
         <p className="mt-1 text-gray-700">
           Just the numbers that are useful for running the app.
         </p>
@@ -570,7 +561,7 @@ export default function AdminPage() {
 
       {/* What needs attention */}
       <section className="mt-7 rounded-2xl border border-amber-200 bg-amber-50/50 p-6 shadow-sm">
-        <h2 className="text-2xl font-extrabold text-gray-900">What needs attention?</h2>
+        <h2 className="text-2xl font-medium text-gray-900">What needs attention?</h2>
         <p className="mt-1 text-gray-700">
           The most useful admin information is where SleepFix may have misunderstood the user.
         </p>
@@ -580,7 +571,7 @@ export default function AdminPage() {
             {summary.mismatches.slice(0, 8).map((item) => (
               <div key={item.id} className="rounded-xl border border-amber-200 bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="font-bold text-gray-900">{shortUser(item.user_id)}</div>
+                  <div className="font-medium text-gray-900">{shortUser(item.user_id)}</div>
                   <div className="text-sm text-gray-600">
                     {fmtDate(item.local_date ?? item.created_at)}
                   </div>
@@ -592,7 +583,7 @@ export default function AdminPage() {
                 </div>
 
                 <div className="mt-3 rounded-lg bg-gray-50 p-3 text-gray-900">
-                  <strong>User said something was missing:</strong>{" "}
+                  <span className="font-medium">User said something was missing:</span>{" "}
                   {item.missing_reason?.trim() || "No explanation was entered."}
                 </div>
               </div>
@@ -607,7 +598,7 @@ export default function AdminPage() {
 
       {/* Current investigations */}
       <section className="mt-7 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6 shadow-sm">
-        <h2 className="text-2xl font-extrabold text-gray-900">Current investigations</h2>
+        <h2 className="text-2xl font-medium text-gray-900">Current investigations</h2>
         <p className="mt-1 text-gray-700">
           What users are actively trying to understand right now.
         </p>
@@ -616,7 +607,7 @@ export default function AdminPage() {
           <div className="mt-5 grid gap-3 md:grid-cols-2">
             {summary.activeInvestigations.slice(0, 12).map((item) => (
               <div key={item.id} className="rounded-xl border border-emerald-200 bg-white p-4">
-                <div className="font-extrabold text-gray-900">{item.factor_name}</div>
+                <div className="font-medium text-gray-900">{item.factor_name}</div>
                 <div className="mt-1 text-sm text-gray-600">
                   {shortUser(item.user_id)} · {prettyArea(item.investigation_area)}
                 </div>
@@ -635,7 +626,7 @@ export default function AdminPage() {
 
       {/* Completed findings */}
       <section className="mt-7 rounded-2xl border border-violet-200 bg-violet-50/40 p-6 shadow-sm">
-        <h2 className="text-2xl font-extrabold text-gray-900">Recent findings</h2>
+        <h2 className="text-2xl font-medium text-gray-900">Recent findings</h2>
         <p className="mt-1 text-gray-700">
           Completed investigations and the thresholds users decided were useful.
         </p>
@@ -644,11 +635,11 @@ export default function AdminPage() {
           <div className="mt-5 grid gap-3 md:grid-cols-2">
             {summary.completedInvestigations.slice(0, 12).map((item) => (
               <div key={item.id} className="rounded-xl border border-violet-200 bg-white p-4">
-                <div className="font-extrabold text-gray-900">{item.factor_name}</div>
+                <div className="font-medium text-gray-900">{item.factor_name}</div>
                 <div className="mt-1 text-sm text-gray-600">{shortUser(item.user_id)}</div>
                 <div className="mt-3">
-                  <span className="text-sm font-bold text-gray-600">Recorded threshold: </span>
-                  <span className="font-bold text-gray-900">{formatThreshold(item)}</span>
+                  <span className="text-sm font-medium text-gray-600">Recorded threshold: </span>
+                  <span className="font-medium text-gray-900">{formatThreshold(item)}</span>
                 </div>
                 <div className="mt-2 text-sm text-gray-600">
                   Completed {fmtDate(item.completed_at ?? item.created_at)}
@@ -665,7 +656,7 @@ export default function AdminPage() {
 
       {/* Possible factors */}
       <section className="mt-7 rounded-2xl border border-sky-200 bg-sky-50/40 p-6 shadow-sm">
-        <h2 className="text-2xl font-extrabold text-gray-900">Possible factors users are noticing</h2>
+        <h2 className="text-2xl font-medium text-gray-900">Possible factors users are noticing</h2>
         <p className="mt-1 text-gray-700">
           Useful for seeing what people are considering before they decide whether a formal investigation is needed.
         </p>
@@ -676,12 +667,12 @@ export default function AdminPage() {
               <div key={item.id} className="rounded-xl border border-sky-200 bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div className="font-extrabold text-gray-900">{item.factor_name}</div>
+                    <div className="font-medium text-gray-900">{item.factor_name}</div>
                     <div className="mt-1 text-sm text-gray-600">
                       {shortUser(item.user_id)} · {fmtDate(item.note_date)}
                     </div>
                   </div>
-                  <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-sm font-semibold text-gray-900">
+                  <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1 text-sm font-medium text-gray-900">
                     {prettyEffect(item.effect_observed)}
                   </span>
                 </div>
@@ -703,7 +694,7 @@ export default function AdminPage() {
 
       {/* Protocol feedback */}
       <section className="mt-7 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
-        <h2 className="text-2xl font-extrabold text-gray-900">Protocol feedback</h2>
+        <h2 className="text-2xl font-medium text-gray-900">Protocol feedback</h2>
         <p className="mt-1 text-gray-700">
           A simple check of whether users thought SleepFix was focusing on the right thing.
         </p>
@@ -725,7 +716,7 @@ export default function AdminPage() {
       {/* Recent sleep activity - collapsed */}
       <details className="mt-7 rounded-2xl border border-gray-200 bg-white shadow-sm">
         <summary className="cursor-pointer p-6">
-          <span className="text-xl font-extrabold text-gray-900">Recent sleep activity</span>
+          <span className="text-xl font-medium text-gray-900">Recent sleep activity</span>
           <span className="ml-3 text-sm text-gray-600">Optional reference</span>
         </summary>
 
@@ -734,12 +725,12 @@ export default function AdminPage() {
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="bg-gray-50">
-                  <th className="p-3 text-sm text-gray-600">Date</th>
-                  <th className="p-3 text-sm text-gray-600">User</th>
-                  <th className="p-3 text-sm text-gray-600">Quality</th>
-                  <th className="p-3 text-sm text-gray-600">Latency</th>
-                  <th className="p-3 text-sm text-gray-600">Wake-ups</th>
-                  <th className="p-3 text-sm text-gray-600">Awake after waking</th>
+                  <th className="p-3 text-sm font-normal text-gray-600">Date</th>
+                  <th className="p-3 text-sm font-normal text-gray-600">User</th>
+                  <th className="p-3 text-sm font-normal text-gray-600">Quality</th>
+                  <th className="p-3 text-sm font-normal text-gray-600">Latency</th>
+                  <th className="p-3 text-sm font-normal text-gray-600">Wake-ups</th>
+                  <th className="p-3 text-sm font-normal text-gray-600">Awake after waking</th>
                 </tr>
               </thead>
               <tbody>
@@ -762,9 +753,11 @@ export default function AdminPage() {
           </div>
         </div>
       </details>
+      </>
+      )}
 
       <div className="mt-7 text-sm text-gray-600">
-        Admin access is restricted to <strong>{ADMIN_EMAIL}</strong>.
+        Admin access is restricted to <span className="font-medium">{ADMIN_EMAIL}</span>.
       </div>
     </main>
   );
