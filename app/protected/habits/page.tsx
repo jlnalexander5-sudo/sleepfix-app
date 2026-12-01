@@ -872,17 +872,14 @@ export default function HabitsPage() {
                   <td className="px-3 py-2">500 ml</td>
                   <td className="px-3 py-2">3:00 pm</td>
                   <td className="px-3 py-2">3 hr</td>
-                  <td className="px-3 py-2">8 / 10</td>
+                  <td className="px-3 py-2">4 / 10</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           <p className="mt-3 text-sm text-neutral-700">
-            In this example, the person may still feel good after sleeping,
-            but the time taken to fall asleep increased from about 30 minutes
-            to 3 hours. The sleep-onset change therefore remains an important
-            part of the investigation.
+            In this example, the person's apparent threshold limit for consuming 500 ml of Coke is reached at 3:00 pm. At this point, the time taken to fall asleep increases significantly, and the after-sleep quality deteriorates.
           </p>
         </details>
       </div>
