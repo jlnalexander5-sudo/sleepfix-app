@@ -1,12 +1,37 @@
+"use client";
+
 import Link from "next/link";
 import Head from "next/head";
 import Script from "next/script";
+import { useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 
 export default function ProtectedLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+
+  async function handleLogout() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+
+      // A full navigation clears the mounted protected page and router cache.
+      window.location.replace("/auth/login");
+    } catch {
+      setLogoutError("Unable to log out. Please try again.");
+      setLoggingOut(false);
+    }
+  }
+
   return (
     <>
       <Head>
@@ -26,88 +51,58 @@ export default function ProtectedLayout({
         `}
       </Script>
 
-      <div style={{ minHeight: "100vh", fontSize: "18px", lineHeight: 1.6 }}>
-        <header
-          style={{
-            borderBottom: "1px solid rgba(255,255,255,0.12)",
-            padding: "14px 16px",
-          }}
-        >
-          <nav
-            className="sf-topnav"
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr auto",
-              alignItems: "start",
-              gap: 18,
-            }}
-          >
-            <div>
-              <a href="/protected/onboarding" className="sf-brand" aria-label="SleepFixMe home">
-                SleepFixMe
-              </a>
+      <div className="sf-protected-shell">
+        <header className="sf-protected-header">
+          <nav className="sf-protected-nav" aria-label="Main navigation">
+            <a href="/protected/onboarding" className="sf-brand" aria-label="SleepFixMe home">
+              SleepFixMe
+            </a>
 
-              <div className="sf-links" style={{ marginTop: 4 }}>
-                <Link href="/protected/onboarding" style={{ textDecoration: "none" }}>Start</Link>
-                <span className="sf-sep">|</span>
-                <Link href="/protected/profile" style={{ textDecoration: "none" }}>Profile</Link>
-                <span className="sf-sep">|</span>
-                <Link href="/protected/sleep" style={{ textDecoration: "none" }}>Sleep</Link>
-                <span className="sf-sep">|</span>
-                <Link href="/protected/habits" style={{ textDecoration: "none" }}>Investigation</Link>
-                <span className="sf-sep">|</span>
-                <Link href="/protected/protocols" style={{ textDecoration: "none" }}>Protocol</Link>
-                <span className="sf-sep">|</span>
-                <Link href="/protected/dashboard" style={{ textDecoration: "none" }}>Results</Link>
+            <div className="sf-primary-menu">
+              <div className="sf-menu-row">
+                <Link href="/protected/onboarding">Start</Link>
+                <span className="sf-menu-separator" aria-hidden="true">|</span>
+                <Link href="/protected/profile">Profile</Link>
+                <span className="sf-menu-separator" aria-hidden="true">|</span>
+                <Link href="/protected/sleep">Sleep</Link>
               </div>
-            </div>
-
-            <div className="sf-links" style={{ marginTop: 42, marginRight: 28 }}>
-              <Link href="/protected/faq" style={{ textDecoration: "none" }}>FAQ</Link>
-              <span className="sf-sep">|</span>
-              <Link href="/protected/feedback" style={{ textDecoration: "none" }}>Feedback</Link>
+              <span className="sf-menu-separator sf-menu-join" aria-hidden="true">|</span>
+              <div className="sf-menu-row">
+                <Link href="/protected/habits">Investigation</Link>
+                <span className="sf-menu-separator" aria-hidden="true">|</span>
+                <Link href="/protected/protocols">Protocol</Link>
+                <span className="sf-menu-separator" aria-hidden="true">|</span>
+                <Link href="/protected/dashboard">Results</Link>
+              </div>
             </div>
           </nav>
         </header>
 
-        <main style={{ maxWidth: 980, margin: "0 auto" }}>{children}</main>
+        <main className="sf-protected-main">{children}</main>
 
-        <footer
-          style={{
-            maxWidth: 980,
-            margin: "0 auto",
-            padding: "22px 0 30px",
-            borderTop: "1px solid #d7d7d7",
-            fontSize: 14,
-            color: "#444",
-            fontWeight: 500,
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 12,
-          }}
-        >
-          <div>
-            All rights reserved, copyrighted, 2026, proprietary of J. Alexander.
-          </div>
+        <footer className="sf-protected-footer">
+          <nav className="sf-support-menu" aria-label="Support and account">
+            <Link href="/protected/faq">FAQ</Link>
+            <span className="sf-menu-separator" aria-hidden="true">|</span>
+            <Link href="/protected/feedback">Feedback</Link>
+            <span className="sf-menu-separator" aria-hidden="true">|</span>
+            <button type="button" onClick={handleLogout} disabled={loggingOut}>
+              {loggingOut ? "Logging out…" : "Log out"}
+            </button>
+          </nav>
+          {logoutError && <p className="sf-logout-error" role="alert">{logoutError}</p>}
 
-          <div style={{ marginTop: 8, display: "flex", gap: 10, flexWrap: "wrap" }}>
-            <Link href="/terms" style={{ textDecoration: "none" }}>
-              Terms
-            </Link>
-
-            <span>|</span>
-
-            <Link href="/privacy" style={{ textDecoration: "none" }}>
-              Privacy
-            </Link>
-
-            <span>|</span>
-
-            <Link href="/medical-disclaimer" style={{ textDecoration: "none" }}>
-              Medical Disclaimer
-            </Link>
+          <div className="sf-footer-legal">
+            <div>
+              All rights reserved, copyrighted, 2026, proprietary of J. Alexander.
+            </div>
+            <nav className="sf-footer-legal-links" aria-label="Legal information">
+              <Link href="/terms">Terms</Link>
+              <span aria-hidden="true">|</span>
+              <Link href="/privacy">Privacy</Link>
+              <span aria-hidden="true">|</span>
+              <Link href="/medical-disclaimer">Medical Disclaimer</Link>
+            </nav>
           </div>
         </footer>
       </div>
