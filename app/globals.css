@@ -478,3 +478,170 @@ h1, h2 {
     padding: 30px 24px;
   }
 }
+
+/* Protected application layout — scoped to the shared signed-in layout. */
+.sf-protected-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  font-size: 18px;
+  line-height: 1.6;
+}
+
+.sf-protected-header {
+  border-bottom: 1px solid #d7d7d7;
+  padding: 14px 12px 6px;
+}
+
+.sf-protected-nav {
+  max-width: 980px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.sf-primary-menu,
+.sf-menu-row,
+.sf-support-menu {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 7px;
+  row-gap: 0;
+}
+
+.sf-primary-menu {
+  width: 100%;
+}
+
+.sf-menu-row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sf-menu-separator {
+  color: inherit;
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+.sf-primary-menu a,
+.sf-support-menu a,
+.sf-support-menu button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.3;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sf-support-menu button {
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.sf-support-menu button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.sf-primary-menu a:hover,
+.sf-support-menu a:hover,
+.sf-support-menu button:hover,
+.sf-footer-legal-links a:hover {
+  text-decoration: underline;
+}
+
+.sf-protected-nav a:focus-visible,
+.sf-protected-footer a:focus-visible,
+.sf-support-menu button:focus-visible {
+  outline: 2px solid #1d2dbf;
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.sf-protected-main {
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  flex: 1 0 auto;
+}
+
+.sf-protected-footer {
+  width: 100%;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 12px 12px 30px;
+  border-top: 1px solid #d7d7d7;
+}
+
+.sf-support-menu {
+  justify-content: center;
+  font-size: 18px;
+}
+
+.sf-footer-legal {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #d7d7d7;
+  font-size: 14px;
+  font-weight: 500;
+  color: inherit;
+}
+
+.sf-footer-legal-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sf-footer-legal-links a {
+  text-decoration: none;
+}
+
+.sf-logout-error {
+  color: #b91c1c;
+  font-size: 16px;
+  text-align: center;
+  margin: 0 0 12px;
+}
+
+@media (max-width: 640px) {
+  .sf-protected-header {
+    padding: 12px 10px 4px;
+  }
+  .sf-primary-menu {
+    flex-direction: column;
+    align-items: center;
+  }
+  .sf-menu-row {
+    justify-content: center;
+    column-gap: 5px;
+  }
+  .sf-menu-join {
+    display: none;
+  }
+  .sf-primary-menu a {
+    padding: 0 1px;
+  }
+  .sf-footer-legal {
+    justify-content: center;
+    text-align: center;
+  }
+  .sf-footer-legal-links {
+    justify-content: center;
+  }
+}
