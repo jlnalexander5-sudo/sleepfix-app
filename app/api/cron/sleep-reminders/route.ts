@@ -125,7 +125,7 @@ export async function GET(req: Request) {
   const startedAt = new Date();
 
   try {
-  const expectedSecret = "sleepfixcron123";
+  const expectedSecret = requiredEnv("SLEEPFIX_CRON_SECRET");
 
 const url = new URL(req.url);
 const receivedSecret =
