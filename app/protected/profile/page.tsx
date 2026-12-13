@@ -88,6 +88,122 @@ function CheckboxGrid({
   );
 }
 
+function ReminderPreferences({ supabase }: { supabase: ReturnType<typeof createClient> }) {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const [timezone, setTimezone] = useState("");
+  const [quietStart, setQuietStart] = useState("21:00");
+  const [quietEnd, setQuietEnd] = useState("07:00");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);
+  const [timezones, setTimezones] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const detected = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+        const intl = Intl as typeof Intl & { supportedValuesOf?: (key: "timeZone") => string[] };
+        const zones = intl.supportedValuesOf?.("timeZone") ?? [];
+        const { data: auth, error: authError } = await supabase.auth.getUser();
+        if (authError || !auth.user) throw new Error("Please sign in again.");
+        const { data, error: readError } = await supabase
+          .from("sleep_reminder_preferences")
+          .select("enabled,timezone,quiet_start,quiet_end")
+          .eq("user_id", auth.user.id).maybeSingle();
+        if (readError) throw readError;
+        if (cancelled) return;
+        setEnabled(data?.enabled === true);
+        setTimezone(data?.timezone || detected);
+        setQuietStart(data?.quiet_start?.slice(0, 5) ?? "21:00");
+        setQuietEnd(data?.quiet_end?.slice(0, 5) ?? "07:00");
+        setTimezones(Array.from(new Set([detected, data?.timezone, "UTC", ...zones].filter((zone): zone is string => typeof zone === "string" && !!zone))));
+        setReady(true);
+      } catch {
+        if (!cancelled) setError("Unable to load reminder preferences. Refresh the page to try again.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [supabase]);
+
+  async function save() {
+    if (!ready || saving) return;
+    setMessage("");
+    setError("");
+    const zone = timezone.trim();
+    try {
+      if (!zone) throw new Error();
+      new Intl.DateTimeFormat("en-AU", { timeZone: zone }).format(new Date());
+    } catch {
+      setError("Enter a valid time zone, such as Australia/Sydney.");
+      return;
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(quietStart) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(quietEnd) || quietStart === quietEnd) {
+      setError("Choose two different, valid quiet-hour times.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError || !auth.user) throw new Error("Please sign in again.");
+      const { error: saveError } = await supabase.from("sleep_reminder_preferences").upsert({
+        user_id: auth.user.id,
+        enabled,
+        timezone: zone,
+        quiet_start: `${quietStart}:00`,
+        quiet_end: `${quietEnd}:00`,
+        max_emails_per_day: 1,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "user_id" });
+      if (saveError) throw saveError;
+      setMessage("Reminder preferences saved successfully.");
+    } catch {
+      setError("Unable to save reminder preferences. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+      <h2 className="text-xl font-semibold text-gray-900">Sleep reminder preferences</h2>
+      <p className="mt-1 text-gray-600">SleepFixMe learns your usual logging time and reminds you when a sleep entry is missing.</p>
+      {loading ? <p className="mt-4">Loading reminder preferences...</p> : null}
+      {ready ? (
+        <fieldset disabled={saving} className="mt-4 grid gap-4">
+          <label className="flex items-center gap-3 text-gray-900">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+            Enable email reminders
+          </label>
+          <label className="grid gap-1 font-medium text-gray-900">
+            Time zone
+            <input list="sleepfix-timezones" value={timezone} onChange={(e) => setTimezone(e.target.value)} className="rounded-xl border border-gray-300 bg-white p-3 text-gray-900" />
+            <datalist id="sleepfix-timezones">{timezones.map((zone) => <option key={zone} value={zone} />)}</datalist>
+            <span className="text-sm font-normal text-gray-600">Automatically detected on your device initially. You can change it if necessary.</span>
+          </label>
+          <div>
+            <h3 className="font-semibold text-gray-900">Quiet hours</h3>
+            <p className="text-sm text-gray-600">No reminder emails during these hours.</p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 text-gray-900">From<input type="time" value={quietStart} onChange={(e) => setQuietStart(e.target.value)} className="rounded-xl border border-gray-300 bg-white p-3 text-gray-900" /></label>
+              <label className="grid gap-1 text-gray-900">Until<input type="time" value={quietEnd} onChange={(e) => setQuietEnd(e.target.value)} className="rounded-xl border border-gray-300 bg-white p-3 text-gray-900" /></label>
+            </div>
+          </div>
+          <p className="text-sm text-gray-600">Maximum reminders: 1 per day</p>
+          <button type="button" onClick={save} disabled={saving} className="w-fit rounded-xl bg-blue-900 px-5 py-3 font-medium text-white disabled:opacity-60">{saving ? "Saving..." : "Save reminder preferences"}</button>
+        </fieldset>
+      ) : null}
+      {message ? <p role="status" className="mt-3 text-green-700">{message}</p> : null}
+      {error ? <p role="alert" className="mt-3 text-red-700">{error}</p> : null}
+    </section>
+  );
+}
+
 export default function ProfilePage() {
   const supabase = useMemo(() => createClient(), []);
 
@@ -256,6 +372,8 @@ export default function ProfilePage() {
               {suspectedFactors.length}/1200
             </div>
           </section>
+
+          <ReminderPreferences supabase={supabase} />
 
           <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-gray-900">Why this matters</h2>

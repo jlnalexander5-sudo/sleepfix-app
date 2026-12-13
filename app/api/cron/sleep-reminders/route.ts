@@ -22,9 +22,10 @@ type ReminderPreferenceRow = {
   enabled: boolean | null;
   max_emails_per_day: number | null;
   timezone: string | null;
+  quiet_start: string | null;
+  quiet_end: string | null;
 };
 
-const DEFAULT_TIMEZONE = "UTC";
 const MAX_ATTEMPTS = 3;
 const RETRY_INTERVAL_MS = 15 * 60 * 1000;
 
@@ -91,14 +92,27 @@ function isValidTimeZone(timezone: string | null | undefined) {
   }
 }
 
-function fallbackTimezone() {
-  return process.env.SLEEPFIX_DEFAULT_TIMEZONE || DEFAULT_TIMEZONE;
+function isQuietTime(now: Date, timezone: string, start: string | null, end: string | null) {
+  const parse = (value: string) => {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(value);
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+  };
+  const from = parse(start ?? "21:00");
+  const until = parse(end ?? "07:00");
+  // Fail closed for invalid or ambiguous quiet hours.
+  if (from === null || until === null || from === until) return true;
+  const parts = new Intl.DateTimeFormat("en-AU", {
+    timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(now);
+  const minute = Number(parts.find(p => p.type === "hour")?.value) * 60 + Number(parts.find(p => p.type === "minute")?.value);
+  if (!Number.isFinite(minute)) return true;
+  return from < until ? minute >= from && minute < until : minute >= from || minute < until;
 }
 
 function buildEmailHtml(opts: { appUrl: string; expectedWindowLabel: string | null }) {
   const windowLine = opts.expectedWindowLabel
-    ? `<p style="margin:0 0 16px;color:#333;">You usually log around <strong>${htmlEscape(opts.expectedWindowLabel)}</strong>. No sleep entry is saved for today yet.</p>`
-    : `<p style="margin:0 0 16px;color:#333;">You haven’t logged last night’s sleep yet.</p>`;
+    ? `<p style="margin:0 0 16px;color:#333;">You usually log between <strong>${htmlEscape(opts.expectedWindowLabel.replace("–", " and "))}</strong>. No sleep entry is saved for today yet.</p>`
+    : `<p style="margin:0 0 16px;color:#333;">No sleep entry has been saved for today yet.</p>`;
 
   return `
   <div style="font-family:Arial,sans-serif;line-height:1.5;color:#111;max-width:560px;margin:0 auto;padding:24px;">
@@ -142,8 +156,8 @@ async function sendReminderEmail(opts: {
   to: opts.to,
   subject: "SleepFix reminder to log last night's sleep",
   text: opts.expectedWindowLabel
-  ? `You haven’t logged last night’s sleep yet. You usually log around ${opts.expectedWindowLabel}. Keeping your entries consistent helps SleepFix spot patterns more accurately.`
-  : `You haven’t logged last night’s sleep yet. Keeping your entries consistent helps SleepFix spot patterns more accurately.`,
+  ? `You haven’t logged last night’s sleep yet. You usually log between ${opts.expectedWindowLabel.replace("–", " and ")}. Keeping your entries consistent helps SleepFix spot patterns more accurately.`
+  : `No sleep entry has been saved for today yet. Keeping your entries consistent helps SleepFix spot patterns more accurately.`,
   html: buildEmailHtml({ appUrl, expectedWindowLabel: opts.expectedWindowLabel }),
 });
 
@@ -154,7 +168,6 @@ console.log("SleepFix reminder email accepted by SMTP");
 }
 
 export async function GET(req: Request) {
-  const startedAt = new Date();
 
   try {
     const expectedSecret = requiredEnv("SLEEPFIX_CRON_SECRET");
@@ -196,7 +209,7 @@ export async function GET(req: Request) {
 
       const { data: pref, error: prefErr } = await supabase
         .from("sleep_reminder_preferences")
-        .select("enabled,max_emails_per_day,timezone")
+        .select("enabled,max_emails_per_day,timezone,quiet_start,quiet_end")
         .eq("user_id", user.id)
         .maybeSingle<ReminderPreferenceRow>();
 
@@ -205,13 +218,22 @@ export async function GET(req: Request) {
         continue;
       }
 
-      if (pref && pref.enabled === false) {
-        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: "disabled" });
+      if (!pref || pref.enabled !== true) {
+        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: pref ? "disabled" : "consent_not_recorded" });
         continue;
       }
 
-      const timezone = isValidTimeZone(pref?.timezone) ? String(pref?.timezone) : fallbackTimezone();
-      const todayYMD = toLocalYMD(startedAt, timezone);
+      if (!isValidTimeZone(pref.timezone)) {
+        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: "timezone_not_configured" });
+        continue;
+      }
+      const timezone = String(pref.timezone);
+      const userNow = new Date();
+      const todayYMD = toLocalYMD(userNow, timezone);
+      if (isQuietTime(userNow, timezone, pref.quiet_start, pref.quiet_end)) {
+        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: "quiet_hours" });
+        continue;
+      }
 
       if ((pref?.max_emails_per_day ?? 1) <= 0) {
         results.push({ user_id: user.id, email: user.email, action: "skipped", reason: "daily_limit_disabled" });
@@ -246,7 +268,7 @@ export async function GET(req: Request) {
         continue;
       }
 
-      const reminder = buildAdaptiveReminderState((nights ?? []) as NightRow[], startedAt, timezone);
+      const reminder = buildAdaptiveReminderState((nights ?? []) as NightRow[], userNow, timezone);
 
       if (!reminder.shouldShow) {
         results.push({
@@ -292,7 +314,7 @@ export async function GET(req: Request) {
       let outcome: "sent" | "error" = "sent";
       let failure: ReturnType<typeof classifySendError> | null = null;
       try {
-        await sendReminderEmail({ to: user.email, expectedWindowLabel: reminder.expectedWindowLabel });
+        await sendReminderEmail({ to: user.email, expectedWindowLabel: reminder.sampleSize >= 3 ? reminder.expectedWindowLabel : null });
       } catch (err: unknown) {
         outcome = "error";
         failure = classifySendError(err);

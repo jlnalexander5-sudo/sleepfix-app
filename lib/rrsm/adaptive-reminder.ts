@@ -31,6 +31,7 @@ export type AdaptiveReminderState = {
 const DEFAULT_TIMEZONE = "UTC";
 const DEFAULT_DUE_MIN = 10 * 60;
 const GRACE_MIN = 15;
+const MAX_LATE_MIN = 60;
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
@@ -171,7 +172,7 @@ export function buildAdaptiveReminderState(
   // New users: use a clear morning default until enough personal rhythm exists.
   if (sampleSize < 3) {
     const reminderDueMin = DEFAULT_DUE_MIN + GRACE_MIN;
-    const shouldShow = nowMin >= reminderDueMin;
+    const shouldShow = nowMin >= reminderDueMin && nowMin <= reminderDueMin + MAX_LATE_MIN;
 
     return {
       shouldShow,
@@ -203,7 +204,7 @@ export function buildAdaptiveReminderState(
   const expectedEnd = mean + windowRadius;
   const reminderDueMin = expectedEnd + GRACE_MIN;
 
-  const shouldShow = nowMin >= reminderDueMin;
+  const shouldShow = nowMin >= reminderDueMin && nowMin <= reminderDueMin + MAX_LATE_MIN;
   const confidence = sampleSize >= 7 && avgDistance <= 35 ? "high" : sampleSize >= 3 ? "medium" : "low";
   const expectedWindowLabel = `${formatTime(expectedStart)}–${formatTime(expectedEnd)}`;
 

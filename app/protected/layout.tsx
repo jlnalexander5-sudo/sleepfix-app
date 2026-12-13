@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Head from "next/head";
 import Script from "next/script";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function ProtectedLayout({
@@ -13,6 +13,33 @@ export default function ProtectedLayout({
 }) {
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState("");
+
+  useEffect(() => {
+    async function initializeReminderPreferences() {
+      try {
+        const supabase = createClient();
+        const { data, error } = await supabase.auth.getUser();
+        if (error || !data.user) return;
+        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (!timezone) return;
+        // Insert only: never overwrite consent or a manually selected timezone.
+        const { error: initError } = await supabase
+          .from("sleep_reminder_preferences")
+          .upsert({
+            user_id: data.user.id,
+            enabled: false,
+            timezone,
+            quiet_start: "21:00:00",
+            quiet_end: "07:00:00",
+            max_emails_per_day: 1,
+          }, { onConflict: "user_id", ignoreDuplicates: true });
+        if (initError) console.warn("Reminder preference initialization failed.");
+      } catch {
+        console.warn("Reminder preference initialization failed.");
+      }
+    }
+    void initializeReminderPreferences();
+  }, []);
 
   async function handleLogout() {
     if (loggingOut) return;
