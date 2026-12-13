@@ -25,6 +25,41 @@ type ReminderPreferenceRow = {
 };
 
 const DEFAULT_TIMEZONE = "UTC";
+const MAX_ATTEMPTS = 3;
+const RETRY_INTERVAL_MS = 15 * 60 * 1000;
+
+type DailyReminderLog = {
+  id: string;
+  status: string;
+  attempt_count: number;
+  last_attempt_at: string | null;
+  error_message: string | null;
+};
+
+function classifySendError(error: unknown) {
+  const e = error as { code?: string; responseCode?: number; command?: string } | null;
+  const code = e?.responseCode;
+  const command = String(e?.command ?? "").toUpperCase();
+  if (e?.code === "EAUTH" || code === 534 || code === 535 || command.startsWith("AUTH")) {
+    return { kind: "auth_blocked", detail: `SMTP authentication rejected (${code ?? "EAUTH"})` };
+  }
+  // Retry only explicit temporary SMTP rejections, not ambiguous disconnects/timeouts.
+  if (typeof code === "number" && code >= 400 && code < 500 &&
+      ["MAIL FROM", "RCPT TO", "DATA"].includes(command)) {
+    return { kind: "retryable", detail: `SMTP temporary rejection (${code})` };
+  }
+  return { kind: "uncertain", detail: `SMTP outcome not safe to retry (${code ?? "unknown"})` };
+}
+
+function canRetry(log: DailyReminderLog) {
+  if (log.status !== "error" || log.attempt_count >= MAX_ATTEMPTS || !log.last_attempt_at) return false;
+  if (Date.now() - Date.parse(log.last_attempt_at) < RETRY_INTERVAL_MS) return false;
+  const message = log.error_message ?? "";
+  const latest = message.split("\n").at(-1) ?? "";
+  // One recovery attempt for historical authentication failures recorded before this patch.
+  return latest.startsWith("retryable:") ||
+    (log.attempt_count === 1 && /^Invalid login: (534|535)\b/.test(message));
+}
 
 function requiredEnv(name: string) {
   const value = process.env[name];
@@ -88,7 +123,7 @@ async function sendReminderEmail(opts: {
   const smtpPort = Number(requiredEnv("SLEEPFIX_SMTP_PORT"));
   const smtpUser = requiredEnv("SLEEPFIX_SMTP_USER");
   const smtpPass = requiredEnv("SLEEPFIX_SMTP_PASS");
-  const fromEmail = process.env.SLEEPFIX_SMTP_FROM_EMAIL ?? smtpUser;
+  const fromEmail = requiredEnv("SLEEPFIX_SMTP_FROM_EMAIL");
   const fromName = process.env.SLEEPFIX_SMTP_FROM_NAME ?? "SleepFixMe";
   const appUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://sleepfixme.com").replace(/\/$/, "");
 
@@ -112,33 +147,21 @@ async function sendReminderEmail(opts: {
   html: buildEmailHtml({ appUrl, expectedWindowLabel: opts.expectedWindowLabel }),
 });
 
-console.log("SleepFix reminder email accepted:", {
-  to: opts.to,
-  messageId: info.messageId,
-  accepted: info.accepted,
-  rejected: info.rejected,
-  response: info.response,
-});
+if (!info.accepted?.length || info.rejected?.length) {
+  throw new Error("SMTP recipient acceptance not confirmed");
+}
+console.log("SleepFix reminder email accepted by SMTP");
 }
 
 export async function GET(req: Request) {
   const startedAt = new Date();
 
   try {
-  const expectedSecret = requiredEnv("SLEEPFIX_CRON_SECRET");
-
-const url = new URL(req.url);
-const receivedSecret =
-  getBearerToken(req) ??
-  req.headers.get("x-cron-secret") ??
-  url.searchParams.get("secret");
-
-if (!receivedSecret || receivedSecret !== expectedSecret) {
-  return NextResponse.json(
-    { ok: false, error: "Unauthorized" },
-    { status: 401 }
-  );
-}
+    const expectedSecret = requiredEnv("SLEEPFIX_CRON_SECRET");
+    const receivedSecret = getBearerToken(req);
+    if (!receivedSecret || receivedSecret !== expectedSecret) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
 
     const supabaseUrl = requiredEnv("NEXT_PUBLIC_SUPABASE_URL");
     const serviceRoleKey = requiredEnv("SUPABASE_SERVICE_ROLE_KEY");
@@ -190,21 +213,24 @@ if (!receivedSecret || receivedSecret !== expectedSecret) {
       const timezone = isValidTimeZone(pref?.timezone) ? String(pref?.timezone) : fallbackTimezone();
       const todayYMD = toLocalYMD(startedAt, timezone);
 
-      const { data: existingLogs, error: logErr } = await supabase
-        .from("sleep_reminder_logs")
-        .select("id")
-        .eq("user_id", user.id)
-        .eq("reminder_date", todayYMD)
-        .limit(pref?.max_emails_per_day ?? 1);
-
-      if (logErr) {
-        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: logErr.message, timezone, todayYMD });
+      if ((pref?.max_emails_per_day ?? 1) <= 0) {
+        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: "daily_limit_disabled" });
         continue;
       }
 
-      const maxEmails = pref?.max_emails_per_day ?? 1;
-      if ((existingLogs ?? []).length >= maxEmails) {
-        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: "already_sent_today", timezone, todayYMD });
+      const { data: existingLog, error: logErr } = await supabase
+        .from("sleep_reminder_logs")
+        .select("id,status,attempt_count,last_attempt_at,error_message")
+        .eq("user_id", user.id)
+        .eq("reminder_date", todayYMD)
+        .maybeSingle<DailyReminderLog>();
+
+      if (logErr) {
+        results.push({ user_id: user.id, email: user.email, action: "error", reason: "log_read_failed" });
+        continue;
+      }
+      if (existingLog && !canRetry(existingLog)) {
+        results.push({ user_id: user.id, email: user.email, action: "skipped", reason: existingLog.status === "sent" ? "already_sent_today" : "retry_not_permitted" });
         continue;
       }
 
@@ -237,56 +263,57 @@ if (!receivedSecret || receivedSecret !== expectedSecret) {
         continue;
       }
 
-      try {
-        await sendReminderEmail({
-          to: user.email,
-          expectedWindowLabel: reminder.expectedWindowLabel,
-        });
+      // The unique user/date index protects first claims; conditional updates protect retries.
+      const attemptCount = (existingLog?.attempt_count ?? 0) + 1;
+      const claimedAt = new Date().toISOString();
+      const claim = {
+        status: "sending",
+        attempt_count: attemptCount,
+        last_attempt_at: claimedAt,
+        timezone,
+        expected_window_label: reminder.expectedWindowLabel,
+        minutes_late: reminder.minutesLate,
+        email_to: user.email,
+      };
+      const claimed = existingLog
+        ? await supabase.from("sleep_reminder_logs").update(claim)
+            .eq("id", existingLog.id).eq("status", "error")
+            .eq("attempt_count", existingLog.attempt_count).select("id").maybeSingle()
+        : await supabase.from("sleep_reminder_logs").insert({
+            ...claim, user_id: user.id, reminder_date: todayYMD,
+          }).select("id").maybeSingle();
 
-        await supabase.from("sleep_reminder_logs").insert({
-          user_id: user.id,
-          reminder_date: reminder.todayYMD,
-          expected_window_label: reminder.expectedWindowLabel,
-          minutes_late: reminder.minutesLate,
-          email_to: user.email,
-          status: "sent",
-        });
-
-        results.push({
-          user_id: user.id,
-          email: user.email,
-          action: "sent",
-          timezone,
-          todayYMD,
-          expectedWindowLabel: reminder.expectedWindowLabel,
-          minutesLate: reminder.minutesLate,
-          sampleSize: reminder.sampleSize,
-          loggedToday: reminder.loggedToday,
-        });
-      } catch (err: any) {
-        await supabase.from("sleep_reminder_logs").insert({
-          user_id: user.id,
-          reminder_date: reminder.todayYMD,
-          expected_window_label: reminder.expectedWindowLabel,
-          minutes_late: reminder.minutesLate,
-          email_to: user.email,
-          status: "error",
-          error_message: err?.message ?? "Unknown email error",
-        });
-
-        results.push({
-          user_id: user.id,
-          email: user.email,
-          action: "error",
-          reason: err?.message ?? "Unknown error",
-          timezone,
-          todayYMD,
-          expectedWindowLabel: reminder.expectedWindowLabel,
-          minutesLate: reminder.minutesLate,
-          sampleSize: reminder.sampleSize,
-          loggedToday: reminder.loggedToday,
-        });
+      if (claimed.error || !claimed.data) {
+        const conflict = claimed.error?.code === "23505" || (!claimed.error && !claimed.data);
+        results.push({ user_id: user.id, email: user.email, action: conflict ? "skipped" : "error", reason: conflict ? "already_claimed" : "claim_failed" });
+        continue;
       }
+
+      let outcome: "sent" | "error" = "sent";
+      let failure: ReturnType<typeof classifySendError> | null = null;
+      try {
+        await sendReminderEmail({ to: user.email, expectedWindowLabel: reminder.expectedWindowLabel });
+      } catch (err: unknown) {
+        outcome = "error";
+        failure = classifySendError(err);
+      }
+
+      // Keep previous error history even when a later attempt succeeds.
+      const history = [existingLog?.error_message, failure ? `${failure.kind}: ${failure.detail}` : null]
+        .filter(Boolean).join("\n") || null;
+      const finalized = await supabase.from("sleep_reminder_logs")
+        .update({ status: outcome, error_message: history })
+        .eq("id", claimed.data.id).eq("status", "sending")
+        .eq("attempt_count", attemptCount).select("id").maybeSingle();
+
+      if (finalized.error || !finalized.data) {
+        // Never release a claim when the SMTP outcome may have been accepted.
+        results.push({ user_id: user.id, email: user.email, action: "error", reason: "finalize_failed_manual_review" });
+        break;
+      }
+      results.push({ user_id: user.id, email: user.email, action: outcome, reason: failure?.kind });
+      // A bad shared SMTP credential affects all recipients: stop this execution immediately.
+      if (failure?.kind === "auth_blocked") break;
     }
 
     const summary = results.reduce<Record<string, number>>((acc, row) => {
@@ -296,14 +323,20 @@ if (!receivedSecret || receivedSecret !== expectedSecret) {
 
     return NextResponse.json({
       ok: true,
-      checked: users.length,
+      checked: results.length,
+      totalUsers: users.length,
       summary,
-      results,
-    });
-  } catch (err: any) {
+      // Do not expose individual email addresses or sleep activity to the scheduler.
+      reasons: results.reduce<Record<string, number>>((acc, row) => {
+        const reason = row.reason;
+        if (reason && /^[a-z_]+$/.test(reason)) acc[reason] = (acc[reason] ?? 0) + 1;
+        return acc;
+      }, {}),
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch {
     return NextResponse.json(
-      { ok: false, error: err?.message ?? "Unexpected reminder error" },
-      { status: 500 },
+      { ok: false, error: "Unexpected reminder error" },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
     );
   }
 }
